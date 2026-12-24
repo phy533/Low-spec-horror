@@ -1,5 +1,5 @@
 /* =====================================================
-   저사양 호러 — ALPHA v1.1.3
+   저사양 호러 — ALPHA v1.1.4
    Three.js WebGL2 1인칭 공포: 밤의 학교 복도 탈출
    ===================================================== */
 (function () {
@@ -28,13 +28,13 @@ const W = 66, D = 34, YARD_Z = 60, OUTER_Z = 67, WALL_H = 3.1;
 const FLOOR_H = 3.4, FLOOR2_TOP = FLOOR_H + WALL_H;   // 비워 둔 빈 2층: 바닥·천장 높이
 const STAIR_X0 = 1.9, STAIR_X1 = 7.7, STAIR_Z0 = 18.3, STAIR_Z1 = 19.8, STAIR_HOLE_X0 = 4.0; // 복도 서쪽 계단(1→2층)
 const HEMI_I = 0.085, DIR_I = 0.05;
-const PLAYER_R = 0.36, EYE_H = 1.58, EYE_CROUCH = 0.95, EYE_HIDE = 1.52;
+const PLAYER_R = 0.36, EYE_H = 1.58, EYE_CROUCH = 0.95, EYE_HIDE = 1.55;   // v1.1.4: 숨을 때 눈높이를 일반 사물함 통풍구 둘째 줄(1.531~1.569) 정중앙에 맞춤
 const WALK = 3.15, RUN = 5.25, CROUCH_SPD = 1.72;
 const STAM_MAX = 100, STAM_DRAIN = 16, STAM_REGEN = 13;
 const BATTERY_MAX = 100, BATTERY_DRAIN = 1.15, BATTERY_GAIN = 38;
 const STALK_R = 0.33, STALK_PATROL = 1.28, STALK_SEARCH = 1.95, STALK_CHASE = 3.55;
 const GS = 0.5, GW = Math.round(W / GS), GH = Math.round(D / GS);
-const VERSION = 'ALPHA v1.1.3';
+const VERSION = 'ALPHA v1.1.4';
 const CUT_ARM_L = 2.05;      // 어둠에서 뻗어 나오는 괴물 팔: 어깨 → 손목 길이
 const CUT_VOID_D = 3.7;      // 경비 아저씨가 서 있는 곳에서 바라보는 앞쪽 어둠 장막까지 거리
 const CUT_REACH_T0 = 0.10;   // 팔이 어둠에서 뻗기 시작하는 시점
@@ -127,7 +127,7 @@ let guardRoot = null, guardHead = null, guardArmL = null, guardArmR = null, guar
 let cutArmRoot = null, cutClawWrap = null, cutClawInner = null, cutClaw = null, cutVoid = null, cutGlow = null;
 let dropTorch = null, dropTorchLight = null, dropTorchHalo = null;
 let stalkerRoot = null, jumpFace = null, jumpHead = null, jumpLight = null, jumpTentacles = [], jumpHandL = null, jumpHandR = null, jumpMats = null, exitDoorPivot = null;
-let glowTex, lockerTex, floorTex, ceilTex, windowTex, noticeTex, boardTex, exitSignTex, doorSignTex, hideInnerTex, yardTex, gateSignTex, entranceSignTex, lockerNameTex;
+let glowTex, lockerTex, floorTex, ceilTex, windowTex, noticeTex, boardTex, exitSignTex, doorSignTex, hideInnerTex, yardTex, gateSignTex, entranceSignTex, lockerNameTex, hideMarkTex;
 
 /* A* 작업용 */
 const pathG = new Float32Array(GW * GH);
@@ -362,6 +362,22 @@ function buildTextures() {
     g.font = '900 26px "Noto Sans KR", "Apple SD Gothic Neo", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('2-1', 48, 26);
+  });
+
+  // (v1.1.4) 숨는 사물함 표시 — 문짝 왼쪽 아래에 작고 깔끔하게 그린 분필 X 하나 (문짝 디자인 자체는 일반 사물함과 동일)
+  hideMarkTex = makeTex(64, 64, function (g) {
+    g.clearRect(0, 0, 64, 64);
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(236,232,218,0.95)';
+    g.lineWidth = 7;
+    g.beginPath(); g.moveTo(15, 13); g.lineTo(49, 51); g.stroke();
+    g.beginPath(); g.moveTo(49, 13); g.lineTo(15, 51); g.stroke();
+    g.strokeStyle = 'rgba(255,252,240,0.32)';   // 분필 가루 — 가는 덧선
+    g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(18, 15); g.lineTo(46, 48); g.stroke();
+    g.globalCompositeOperation = 'destination-out';   // 살짝 긁힌 분필 질감
+    g.fillStyle = 'rgba(0,0,0,0.85)';
+    [[22, 30, 3, 1.5], [38, 20, 2, 1.5], [30, 44, 3, 1.4], [44, 40, 2, 1.2], [20, 42, 2, 1.3]].forEach(function (q) { g.fillRect(q[0], q[1], q[2], q[3]); });
   });
 }
 
@@ -717,7 +733,9 @@ function buildWorld() {
 
   // ---- 숨을 곳 12곳: 복도 사물함 6 + 교실·급식실·현관 캐비닛 6 (실제 3D 경첩 문짝 + 내부) ----
   // v1.1.3: 문짝·몸통을 매끈한 무광 철제(단색)로 통일하고 조각을 InstancedMesh로 병합(깨진 텍스처 반복 제거)
-  //         · 눈높이 실제 뚫린 3D 가로 통풍구 슬릿 7줄 유지 · 2-1 이름표는 하단 통판에 한 번만
+  //         · 눈높이 실제 뚫린 3D 가로 통풍구 슬릿 7줄 · 2-1 이름표는 하단 통판에 한 번만
+  // v1.1.4: 복도 숨는 사물함은 아래 buildLockerHideFurniture — 일반 사물함과 똑같은 lockerTex 외형 + 실제 뚫린 통풍구 4줄
+  //         (교실·급식실·현관 캐비닛은 기존 철제 캐비닛 그대로)
   const chalkMat = new THREE.MeshStandardMaterial({ color: 0xd9d3c2, emissive: 0x585343, emissiveIntensity: 0.65, roughness: 0.9 });
   const reflMat = new THREE.MeshStandardMaterial({ color: 0xd8efc9, emissive: 0x9fd6a4, emissiveIntensity: 1.25, roughness: 0.25, metalness: 0.15 });
   const knobMat = new THREE.MeshStandardMaterial({ color: 0xb9c2c8, emissive: 0x3b444b, emissiveIntensity: 0.55, metalness: 0.75, roughness: 0.3 });
@@ -728,7 +746,104 @@ function buildWorld() {
   const reflGeo = new THREE.PlaneGeometry(0.2, 0.055);
   const nameGeo = new THREE.PlaneGeometry(0.3, 0.15);
 
-  // 경첩 문이 달린 사물함/캐비닛 1개 (로컬 -Z가 문 앞쪽) — 몸통 2 + 문짝 1 + 장식 4 = 7드로우콜(이전 27)
+  // =====================================================================
+  // v1.1.4: 복도 숨는 사물함 — 옆 일반 사물함(Box 0.92×1.95×0.45 + lockerTex)과 똑같은 외형
+  //   · 문짝 외피는 일반 사물함 +Z 면과 같은 UV(0.92×1.95에 같은 픽셀 투영)를 쓰는 lockerTex 그대로
+  //   · lockerTex에 그려진 통풍구 4줄과 '정확히 같은 좌표'에 실제 뚫린 3D 구멍 → 바깥에서는 일반 사물함과 구분이 안 되고,
+  //     안에 들어갔을 때는 그 가로 줄 틈새로 복도가 보인다
+  //   · 숨을 수 있다는 표시는 문짝 왼쪽 아래의 작은 분필 X 하나만 (큰 분필 X·초록 반사 스티커 없음)
+  // =====================================================================
+  const lockerInnerMat = new THREE.MeshStandardMaterial({ map: hideInnerTex, color: 0x565e66, roughness: 0.6, metalness: 0.45 });
+  // v1.1.4: 사물함 뒷판(바깥에서 통풍구 구멍으로 보이는 면) — lockerTex의 검은 통풍구(#182126)와 같은 색으로 칠해
+  //         뚫린 구멍이 일반 사물함 통풍구처럼 어둡게 보이게 한다
+  const lockerVentMat = new THREE.MeshStandardMaterial({ color: 0x182126, roughness: 0.55, metalness: 0.35 });
+  const hideMarkMat = new THREE.MeshBasicMaterial({ map: hideMarkTex, color: 0xcfd0c6, transparent: true, alphaTest: 0.3, depthWrite: false });
+  const hideMarkGeo = new THREE.PlaneGeometry(0.11, 0.11);
+  const LK_W = 0.92, LK_H = 1.95, LK_D = 0.45, LK_T = 0.03;
+  // lockerTex(128×256)의 통풍구 4줄: 이미지 픽셀 y [62,67]·[50,55]·[38,43]·[26,31] (아래→위), x 34..94
+  const LK_VENT_PX = [[62, 67], [50, 55], [38, 43], [26, 31]];
+  const lockerVentRects = LK_VENT_PX.map(function (p) {
+    return { x0: 34 / 128 * LK_W, x1: 94 / 128 * LK_W, y0: LK_H * (1 - p[1] / 256), y1: LK_H * (1 - p[0] / 256) };
+  });
+  // 경첩 로컬(=문짝) 좌표: x 0..0.92(왼쪽→오른쪽은 그룹 yaw π 때문에 뒤집힘) · y 0..1.95 · z -0.015..+0.015
+  function buildLockerDoorGeos() {
+    const rects = [];
+    let prevY = 0;
+    for (let i = 0; i < lockerVentRects.length; i++) {
+      const v = lockerVentRects[i];
+      if (v.y0 > prevY + 0.0005) rects.push([0, LK_W, prevY, v.y0]);
+      rects.push([0, v.x0, v.y0, v.y1]);
+      rects.push([v.x1, LK_W, v.y0, v.y1]);
+      prevY = v.y1;
+    }
+    rects.push([0, LK_W, prevY, LK_H]);
+    const ident = new THREE.Matrix4();
+    const z0 = -LK_T / 2, z1 = LK_T / 2;
+    const outerParts = [], innerParts = [];
+    rects.forEach(function (r) {
+      const w = r[1] - r[0], h = r[3] - r[2], cx = (r[0] + r[1]) / 2, cy = (r[2] + r[3]) / 2;
+      // 바깥 외피: 두께 없는 앞면 판(법선 → 복도) — 테두리 옆면이 없어서 옆 일반 사물함과 똑같이 보인다
+      const pl = new THREE.PlaneGeometry(w, h).toNonIndexed();
+      pl.rotateY(Math.PI); pl.translate(cx, cy, z0);
+      const pp = pl.attributes.position, pu = pl.attributes.uv;
+      for (let i = 0; i < pp.count; i++) pu.setXY(i, 1 - pp.getX(i) / LK_W, pp.getY(i) / LK_H);   // 일반 사물함 +Z 면과 같은 UV
+      outerParts.push({ geo: pl, mat: ident });
+      // 안쪽 면 (문 안쪽에서 보이는 판) — 어두운 내부 마감
+      const pin = new THREE.PlaneGeometry(w, h).toNonIndexed();
+      pin.translate(cx, cy, z1 + 0.003);
+      const ip = pin.attributes.position, iu = pin.attributes.uv;
+      for (let i = 0; i < ip.count; i++) iu.setXY(i, ip.getX(i) / LK_W, ip.getY(i) / LK_H);
+      innerParts.push({ geo: pin, mat: ident });
+    });
+    return { outer: mergeGeoms(outerParts), inner: mergeGeoms(innerParts) };
+  }
+  function buildLockerHideFurniture(hs) {
+    const g = new THREE.Group(); g.position.set(hs.x, 0, hs.z); g.rotation.y = hs.yaw; scene.add(g);
+    const Wd = LK_W, Ht = LK_H, Dp = LK_D, th = LK_T;
+    const hm = new THREE.Matrix4(), hq = new THREE.Quaternion(), hx = new THREE.Vector3(), hsx = new THREE.Vector3(), heu = new THREE.Euler();
+    const bodySphere = new THREE.Sphere(new THREE.Vector3(0, Ht / 2, 0), 1.25);
+    // 몸통: 일반 사물함 박스와 같은 0.92×1.95×0.45 — 뒤판·옆판 2·천장·바닥 5조각 1드로우콜
+    // (앞끝은 문짝 면보다 6mm 뒤로 물러나게 해서 문짝과 겹치거나 z-파이팅이 나지 않게)
+    const bBack = Dp / 2, bFront = -Dp / 2 + 0.006, bD = bBack - bFront, bZ = (bBack + bFront) / 2;
+    const bodySpec = [
+      [Wd, Ht, th, 0, Ht / 2, bBack - th / 2],
+      [th, Ht, bD, -(Wd / 2 - th / 2), Ht / 2, bZ],
+      [th, Ht, bD, (Wd / 2 - th / 2), Ht / 2, bZ],
+      [Wd, th, bD, 0, Ht - th / 2, bZ],
+      [Wd, th, bD, 0, th / 2 + 0.02, bZ]
+    ];
+    const bodyIM = new THREE.InstancedMesh(unitBox, steelMat, bodySpec.length);
+    bodySpec.forEach(function (b, i) { hx.set(b[3], b[4], b[5]); hsx.set(b[0], b[1], b[2]); hm.compose(hx, hq.identity(), hsx); bodyIM.setMatrixAt(i, hm); });
+    bodyIM.instanceMatrix.needsUpdate = true; bodyIM.boundingSphere = bodySphere; g.add(bodyIM);
+    // 안쪽 벽면 4면(옆판 2·바닥·천장) → 어두운 내부 마감 1드로우콜
+    const innerSpec = [
+      [Dp - 0.07, Ht - 0.07, -Wd / 2 + th + 0.002, Ht / 2, 0, 0, Math.PI / 2],
+      [Dp - 0.07, Ht - 0.07, Wd / 2 - th - 0.002, Ht / 2, 0, 0, -Math.PI / 2],
+      [Wd - 0.07, Dp - 0.07, 0, 0.06, 0, -Math.PI / 2, 0],
+      [Wd - 0.07, Dp - 0.07, 0, Ht - th - 0.004, 0, Math.PI / 2, 0]
+    ];
+    const innerIM = new THREE.InstancedMesh(unitPlane, lockerInnerMat, innerSpec.length);
+    innerSpec.forEach(function (p, i) {
+      heu.set(p[5], p[6], 0, 'XYZ'); hq.setFromEuler(heu);
+      hx.set(p[2], p[3], p[4]); hsx.set(p[0], p[1], 1); hm.compose(hx, hq, hsx); innerIM.setMatrixAt(i, hm);
+    });
+    innerIM.instanceMatrix.needsUpdate = true; innerIM.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Ht / 2, 0), 1.05); g.add(innerIM);
+    // 뒷판 (복도에서 통풍구 구멍으로 들여다보면 보이는 면) — 검은 통풍구 색 그대로, 바깥을 향한다
+    const backP = new THREE.Mesh(unitPlane, lockerVentMat);
+    backP.position.set(0, Ht / 2, Dp / 2 - th - 0.002); backP.rotation.y = Math.PI; backP.scale.set(Wd - 0.07, Ht - 0.07, 1); g.add(backP);
+    // 경첩 피벗(왼쪽 모서리): 닫혔을 때 문짝 바깥면이 일반 사물함 앞면과 정확히 같은 평면(로컬 z = -Dp/2)에 오도록
+    const hinge = new THREE.Group(); hinge.position.set(-Wd / 2, 0, -Dp / 2 + LK_T / 2); g.add(hinge);
+    const dg = buildLockerDoorGeos();
+    hinge.add(new THREE.Mesh(dg.outer, lockerMat));
+    hinge.add(new THREE.Mesh(dg.inner, lockerInnerMat));
+    // 숨을 수 있다는 표시만: 문짝 왼쪽 아래에 작은 분필 X 하나
+    const mark = new THREE.Mesh(hideMarkGeo, hideMarkMat);
+    mark.position.set(0.72, 0.62, -LK_T / 2 - 0.0015); mark.rotation.y = Math.PI; hinge.add(mark);
+    hs.door = { pivot: hinge, angle: 0, target: 0, k: 8 };
+    return g;
+  }
+
+  // 경첩 문이 달린 캐비닛 1개 (로컬 -Z가 문 앞쪽) — 몸통 2 + 문짝 1 + 장식 4 = 7드로우콜(이전 27)
   function buildHideFurniture(hs) {
     const g = new THREE.Group(); g.position.set(hs.x, 0, hs.z); g.rotation.y = hs.yaw; scene.add(g);
     const Wd = 0.92, Ht = 1.95, Dp = 0.46, th = 0.03;
@@ -795,9 +910,9 @@ function buildWorld() {
   HIDE_DEF.forEach(function (hd, idx) {
     const b = LOCKER_BANKS[hd[0]];
     const cx = b.x0 + 0.46 + hd[1] * 0.95;
-    const hs = { id: idx, kind: 'locker', x: cx, z: 14.24, yaw: Math.PI, ox: cx, oz: 15.08, label: '사물함에 숨기' };
+    const hs = { id: idx, kind: 'locker', x: cx, z: 14.225, yaw: Math.PI, ox: cx, oz: 15.08, label: '사물함에 숨기' };
     hideSpots.push(hs);
-    buildHideFurniture(hs);
+    buildLockerHideFurniture(hs);   // v1.1.4: 일반 사물함과 똑같은 외형 + 텍스처와 같은 좌표에 실제 뚫린 통풍구 4줄
   });
   // 교실(2-1~2-4)·급식실·현관 홀 철제 캐비닛 (어느 방에 들어가도 숨을 곳이 있다)
   const EXTRA_HIDE = [
@@ -2613,8 +2728,15 @@ function updatePlayer(dt) {
   }
 }
 
+// v1.1.4: 숨었을 때 눈 위치 — 복도 사물함은 문쪽으로 6.5cm 다가가 통풍구 가로 줄 틈새가 최대한 넓게 보이게 한다
+function hideEyePos(hs) {
+  const d = hs.kind === 'locker' ? 0.065 : 0;
+  return { x: hs.x - Math.sin(hs.yaw) * d, z: hs.z - Math.cos(hs.yaw) * d };
+}
+
 function updateHidden(dt) {
   const p = player, hs = S.hideSpot;
+  const ep = hideEyePos(hs);
   S.running = false; S.runToggle = false; S.crouch = false; S.moving = false;
   S.stamina = Math.min(STAM_MAX, S.stamina + STAM_REGEN * 1.5 * dt);
   const seq = S.hideSeq;
@@ -2623,8 +2745,8 @@ function updateHidden(dt) {
     if (seq.t > 0.30) {
       const k = clamp((seq.t - 0.30) / 0.28, 0, 1);
       const e = k * k * (3 - 2 * k);
-      p.x = seq.from.x + (hs.x - seq.from.x) * e;
-      p.z = seq.from.z + (hs.z - seq.from.z) * e;
+      p.x = seq.from.x + (ep.x - seq.from.x) * e;
+      p.z = seq.from.z + (ep.z - seq.from.z) * e;
       p.yaw = lerpAngle(seq.from.yaw, hs.yaw, e);
       p.pitch = seq.from.pitch * (1 - e);
       S.camH = seq.from.y + (EYE_HIDE - seq.from.y) * e;
@@ -2633,7 +2755,7 @@ function updateHidden(dt) {
     }
     if (seq.t >= 0.58) {
       seq.phase = 'peek'; seq.t = 0;
-      p.x = hs.x; p.z = hs.z; p.yaw = hs.yaw; p.pitch = 0; S.camH = EYE_HIDE;
+      p.x = ep.x; p.z = ep.z; p.yaw = hs.yaw; p.pitch = 0; S.camH = EYE_HIDE;
       if (hs.door) { hs.door.target = 0; hs.door.k = 14; }   // 문을 완전히 닫고, 가로 통풍구 틈새로 복도를 엿본다
       A.locker(true);
       emitSound(hs.ox, hs.oz, NOISE.LOCKER, '사물함 닫힘');
@@ -2645,14 +2767,14 @@ function updateHidden(dt) {
     const k = clamp(seq.t / 0.5, 0, 1);
     p.yaw = hs.yaw + p.hideOffYaw * (1 - k);
     p.pitch = p.hideOffPitch * (1 - k);
-    p.x = hs.x; p.z = hs.z;
+    p.x = ep.x; p.z = ep.z;
     if (seq.t >= 0.5) finishExit();
     return;
   }
   // peek: 이동 없이 시점 회전만 (실제 3D 사물함 내부에서 바깥을 살핀다)
   p.yaw = hs.yaw + p.hideOffYaw;
   p.pitch = p.hideOffPitch;
-  p.x = hs.x; p.z = hs.z;
+  p.x = ep.x; p.z = ep.z;
   S.camH = EYE_HIDE;
 }
 
@@ -2730,11 +2852,13 @@ function updateCamera(dt) {
     if (seq && seq.phase === 'exit') {
       const k = clamp(seq.t / 0.5, 0, 1);
       const e = k * k * (3 - 2 * k);
-      cam.position.set(hs.x + (hs.ox - hs.x) * e, EYE_HIDE + (EYE_H - EYE_HIDE) * e + Math.sin(S.time * 1.6) * 0.004, hs.z + (hs.oz - hs.z) * e);
+      const ep = hideEyePos(hs);
+      cam.position.set(ep.x + (hs.ox - ep.x) * e, EYE_HIDE + (EYE_H - EYE_HIDE) * e + Math.sin(S.time * 1.6) * 0.004, ep.z + (hs.oz - ep.z) * e);
       cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
       return;
     }
-    cam.position.set(hs.x, EYE_HIDE + Math.sin(S.time * 1.5) * 0.004, hs.z);
+    const ep = hideEyePos(hs);
+    cam.position.set(ep.x, EYE_HIDE + Math.sin(S.time * 1.5) * 0.004, ep.z);
     cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
     return;
   }

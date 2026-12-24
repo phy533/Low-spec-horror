@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#05070c">
-<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.1.3)</title>
+<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.1.4)</title>
 <meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 숙제를 두고 온 밤의 학교에서 갇혔다. 괴물은 앞을 못 보고 소리만 듣는다 — 웅크리고, 숨을 참고, 열쇠 3개를 모아 비상구로 탈출하라. Low-spec 시리즈.">
 <meta name="keywords" content="저사양 호러, Low-spec horror, 공포 게임, 3D 웹 게임, Three.js, 학교 탈출, 모바일 공포게임, 손전등">
 <meta property="og:title" content="저사양 호러 — 밤의 학교 복도 탈출">
@@ -13,10 +13,10 @@
 <meta property="og:url" content="https://phy533.github.io/Low-spec-horror/">
 <link rel="canonical" href="https://phy533.github.io/Low-spec-horror/">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA2NCA2NCc+PHJlY3Qgd2lkdGg9JzY0JyBoZWlnaHQ9JzY0JyByeD0nMTInIGZpbGw9JyMwNTA3MGQnLz48cG9seWdvbiBwb2ludHM9JzEwLDQ2IDU4LDE0IDYwLDI0IDI2LDU2JyBmaWxsPScjZmZkZWEwJyBvcGFjaXR5PScuNyIvPjxjaXJjbGUgY3g9JzM4JyBjeT0nMjgnIHI9JzEyJyBmaWxsPScjMDYwNzBiJy8+PGNpcmNsZSBjeD0nMzQnIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PGNpcmNsZSBjeD0nNDInIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PC9zdmc+">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5">
-<link rel="apple-touch-icon" href="icon-192.png?v=5">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=6">
+<link rel="apple-touch-icon" href="icon-192.png?v=6">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 <div id="app">
@@ -104,7 +104,7 @@
   <!-- ======= 타이틀 화면 ======= -->
   <div id="titleScreen" class="screen">
     <div class="title-wrap">
-      <div class="title-badge">ALPHA v1.1.3</div>
+      <div class="title-badge">ALPHA v1.1.4</div>
       <h1 class="title-name">저사양 호러</h1>
       <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 비상구로 탈출하라<small>괴물은 앞을 못 본다 · 소리만 듣는다</small></p>
       <div class="title-btns">
@@ -174,6 +174,14 @@
     <div class="panel">
       <div class="panel-head"><span>업데이트 로그</span><button class="xbtn" id="btnLogClose" type="button" aria-label="닫기">✕</button></div>
       <div class="panel-body log-list">
+        <div class="log-item">
+          <div class="log-ver">ALPHA v1.1.4 <span class="log-date">2026-12-24</span></div>
+          <ul>
+            <li>숨는 사물함 외형·색상·이름표·손잡이를 일반 사물함과 동일하게 통일 — 옆 사물함과 같은 짙은 청회색 사물함 텍스처로 문짝을 만들고, 일반 사물함의 통풍구 4줄과 정확히 같은 위치·크기에 실제 뚫린 3D 구멍을 냄</li>
+            <li>사물함 안에 들어갔을 때 눈높이를 통풍구 줄 높이에 맞추고 문 가까이로 다가가, 닫힌 문짝의 가로 줄 틈새로 복도와 지나가는 괴물이 선명하게 보임</li>
+            <li>크게 튀던 분필 X·초록 반사 스티커 제거 — 일반 사물함 위에 작고 깔끔한 분필 X 표시만 남겨 숨을 곳을 알아볼 수 있음</li>
+          </ul>
+        </div>
         <div class="log-item">
           <div class="log-ver">ALPHA v1.1.3 <span class="log-date">2026-12-24</span></div>
           <ul>
@@ -325,8 +333,8 @@ window.__LSH_LIBS__ = [
   ] }
 ];
 </script>
-<script src="js/audio.js?v=5"></script>
-<script src="js/game.js?v=5" onerror="window.__lshScriptError=true"></script>
+<script src="js/audio.js?v=6"></script>
+<script src="js/game.js?v=6" onerror="window.__lshScriptError=true"></script>
 <script>
 (function () {
   var boot = document.getElementById('boot');
