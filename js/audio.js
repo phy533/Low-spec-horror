@@ -6,10 +6,14 @@ window.LSHAudio = (function () {
   let noiseBuf = null;
   let ambientGain = null, droneGain = null;
   let rainGain = null, rainLP = null, rainSrc = null, rainMode = 0;
+  let rainMp3Src = null, rainMp3Gain = null, rainMp3LP = null;
+  let rainBuf = null, rainLoading = false, rainFailed = false, rainLastUsedMp3 = null, rainPlays = 0;
+  const RAIN_URL = 'assets/rain_forest_night.mp3';
   let muted = false, paused = false, playing = false;
   let creepTimer = null;
   let jumpBuf = null, jumpLoading = false, jumpFailed = false, jumpLastUsedMp3 = null, jumpPlays = 0;
   const JUMP_URL = 'assets/monster_jumpscare.mp3';
+  const JUMP_FALLBACK_DUR = 2.6;   // MP3 미로드·음소거·디코딩 전 폴백 — 비명 길이(2.60초)와 동일
 
   function init() {
     if (ctx) return ctx;
@@ -32,6 +36,7 @@ window.LSHAudio = (function () {
     buildRain();
     creepLoop();
     preloadJumpscare();
+    preloadRain();
     return ctx;
   }
 
@@ -55,11 +60,44 @@ window.LSHAudio = (function () {
       }).catch(function () { jumpFailed = true; }).then(function () { jumpLoading = false; });
     } catch (e) { jumpLoading = false; jumpFailed = true; }
   }
+  function jumpDuration() {
+    return (jumpBuf && isFinite(jumpBuf.duration) && jumpBuf.duration > 0) ? jumpBuf.duration : JUMP_FALLBACK_DUR;
+  }
   function jumpscareInfo() {
-    return { ready: !!jumpBuf, loading: jumpLoading, failed: jumpFailed, lastUsedMp3: jumpLastUsedMp3, plays: jumpPlays, src: JUMP_URL };
+    return { ready: !!jumpBuf, loading: jumpLoading, failed: jumpFailed, lastUsedMp3: jumpLastUsedMp3, plays: jumpPlays, src: JUMP_URL, duration: jumpDuration() };
   }
 
-  /* ---------- 비 소리 (야외 또렷 / 실내 먹먹) ---------- */
+  /* ---------- 밤 숲 스테레오 빗소리 MP3 프리로드(디코딩) — 프로시저럴 빗소리 대체 ---------- */
+  function preloadRain() {
+    if (!ctx || rainBuf || rainLoading) return;
+    rainLoading = true;
+    try {
+      fetch(RAIN_URL).then(function (res) {
+        if (!res || !res.ok) throw new Error('rain fetch ' + (res && res.status));
+        return res.arrayBuffer();
+      }).then(function (ab) {
+        return new Promise(function (resolve, reject) {
+          let settled = false;
+          const ok = function (b) { if (!settled) { settled = true; rainBuf = b; } resolve(b); };
+          const bad = function (e) { if (!settled) { settled = true; rainFailed = true; reject(e); } };
+          let ret;
+          try { ret = ctx.decodeAudioData(ab.slice(0), ok, bad); } catch (e) { bad(e); return; }
+          if (ret && typeof ret.then === 'function') ret.then(ok, bad);
+        });
+      }).then(function () { applyRain(); }).catch(function () { rainFailed = true; }).then(function () { rainLoading = false; });
+    } catch (e) { rainLoading = false; rainFailed = true; }
+  }
+  function rainInfo() {
+    return {
+      ready: !!rainBuf, loading: rainLoading, failed: rainFailed, src: RAIN_URL, mode: rainMode,
+      usingMp3: !!rainMp3Src && !muted, lastUsedMp3: rainLastUsedMp3, plays: rainPlays,
+      duration: rainBuf ? +rainBuf.duration.toFixed(2) : null,
+      gain: rainMp3Gain ? +rainMp3Gain.gain.value.toFixed(3) : null,
+      lp: rainMp3LP ? Math.round(rainMp3LP.frequency.value) : null
+    };
+  }
+
+  /* ---------- 비 소리 (야외 또렷 / 실내 먹먹) — MP3 루프 우선, 미로드 시 프로시저럴 폴백 ---------- */
   function buildRain() {
     rainGain = ctx.createGain(); rainGain.gain.value = 0.0001;
     rainGain.connect(master);
@@ -73,17 +111,58 @@ window.LSHAudio = (function () {
     const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.21;
     const lg = ctx.createGain(); lg.gain.value = 0.018;
     lfo.connect(lg); lg.connect(rainGain.gain); lfo.start();
+    // 밤 숲 스테레오 빗소리 MP3 전용 버스 (준비되면 프로시저럴 빗소리를 대체)
+    rainMp3Gain = ctx.createGain(); rainMp3Gain.gain.value = 0.0001; rainMp3Gain.connect(master);
+    rainMp3LP = ctx.createBiquadFilter(); rainMp3LP.type = 'lowpass'; rainMp3LP.frequency.value = 18000; rainMp3LP.Q.value = 0.4;
+    rainMp3LP.connect(rainMp3Gain);
   }
-  function setRain(mode) {
-    // 0: 끔, 1: 야외(또렷한 빗소리), 2: 실내(로우패스로 먹먹하게)
-    if (mode === rainMode) return;
-    rainMode = mode;
+  function startRainMp3() {
+    if (!ctx || !rainBuf || rainMp3Src || muted || rainMode === 0) return false;
+    try {
+      rainMp3Src = ctx.createBufferSource();
+      rainMp3Src.buffer = rainBuf; rainMp3Src.loop = true;
+      rainMp3Src.connect(rainMp3LP);
+      rainMp3Src.start(0);
+      rainLastUsedMp3 = true; rainPlays++;
+      return true;
+    } catch (e) { rainMp3Src = null; return false; }
+  }
+  function stopRainMp3() {
+    if (!rainMp3Src) return;
+    try { rainMp3Src.stop(); } catch (e) {}
+    try { rainMp3Src.disconnect(); } catch (e) {}
+    rainMp3Src = null;
+  }
+  function applyRain() {
     if (!ctx || !rainGain) return;
     const t = nw();
-    const g = mode === 1 ? 0.17 : mode === 2 ? 0.055 : 0.0001;
-    const f = mode === 1 ? 2300 : 400;
-    rainGain.gain.setTargetAtTime(g, t, mode === 0 ? 0.25 : 0.7);
+    if (muted) {   // 음소거 시 빗소리 무재생
+      stopRainMp3();
+      rainGain.gain.setTargetAtTime(0.0001, t, 0.1);
+      if (rainMp3Gain) rainMp3Gain.gain.setTargetAtTime(0.0001, t, 0.1);
+      return;
+    }
+    if (rainBuf) {
+      // MP3 빗소리 루프: 야외(1)는 또렷하게, 실내(2)는 로우패스 + 볼륨 다운
+      rainGain.gain.setTargetAtTime(0.0001, t, 0.2);
+      if (rainMode === 0) stopRainMp3(); else startRainMp3();
+      const g = rainMode === 1 ? 0.62 : rainMode === 2 ? 0.24 : 0.0001;
+      const f = rainMode === 1 ? 18000 : rainMode === 2 ? 620 : 900;
+      rainMp3Gain.gain.setTargetAtTime(g, t, rainMode === 0 ? 0.25 : 0.55);
+      rainMp3LP.frequency.setTargetAtTime(f, t, 0.45);
+      return;
+    }
+    // MP3 미로드 폴백: 기존 프로시저럴 빗소리
+    stopRainMp3();
+    const g = rainMode === 1 ? 0.17 : rainMode === 2 ? 0.055 : 0.0001;
+    const f = rainMode === 1 ? 2300 : 400;
+    rainGain.gain.setTargetAtTime(g, t, rainMode === 0 ? 0.25 : 0.7);
     rainLP.frequency.setTargetAtTime(f, t, 0.55);
+  }
+  function setRain(mode) {
+    if (mode === rainMode) return;
+    rainMode = mode;
+    applyRain();
   }
   function thunder() {
     if (!ctx || muted) return;
@@ -223,6 +302,7 @@ window.LSHAudio = (function () {
   function setMuted(m) {
     muted = !!m;
     if (master) master.gain.setTargetAtTime(muted ? 0 : 0.85, nw(), 0.04);
+    if (ctx && rainGain) applyRain();
   }
   function isMuted() { return muted; }
   function setPaused(p) {
@@ -316,7 +396,8 @@ window.LSHAudio = (function () {
   }
 
   function jumpscare() {
-    if (!ctx || muted) return;
+    const dur = jumpDuration();
+    if (!ctx || muted) return dur;
     // 전용 괴물 비명 MP3가 준비됐으면 최대 임팩트 볼륨으로 재생
     if (jumpBuf) {
       try {
@@ -328,7 +409,7 @@ window.LSHAudio = (function () {
         src.start(0);
         jumpLastUsedMp3 = true;
         jumpPlays++;
-        return;
+        return dur;
       } catch (e) {}
     }
     // 폴백: 아직 디코딩 전이거나 재생 실패 시 프로시저럴 비명
@@ -339,6 +420,7 @@ window.LSHAudio = (function () {
     tone({ type: 'sawtooth', f0: 1372, f1: 68, dur: 0.62, gain: 0.34 });
     tone({ type: 'square', f0: 320, f1: 180, dur: 0.35, gain: 0.14 });
     tone({ type: 'sine', f0: 52, f1: 30, dur: 0.95, gain: 0.75, attack: 0.008 });
+    return dur;
   }
 
   /* ---------- 먼 곳의 불규칙한 소리 ---------- */
@@ -373,7 +455,8 @@ window.LSHAudio = (function () {
     click: click, footstep: footstep, heartbeat: heartbeat, stalkerStep: stalkerStep,
     flashlight: flashlight, key: key, battery: battery, locker: locker, locked: locked,
     exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare,
-    preloadJumpscare: preloadJumpscare, jumpscareInfo: jumpscareInfo,
+    preloadJumpscare: preloadJumpscare, jumpscareInfo: jumpscareInfo, jumpDuration: jumpDuration,
+    preloadRain: preloadRain, rainInfo: rainInfo,
     setRain: setRain, thunder: thunder, breaker: breaker, scream: scream, drag: drag
   };
 })();
