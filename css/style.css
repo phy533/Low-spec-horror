@@ -1,5 +1,5 @@
 /* =====================================================
-   저사양 호러 — ALPHA v1.1.0
+   저사양 호러 — ALPHA v1.1.1
    ===================================================== */
 :root {
   --amber: #ffcf7a;
@@ -28,6 +28,8 @@ html, body {
   touch-action: none; overscroll-behavior: none;
 }
 #app { position: fixed; inset: 0; overflow: hidden; }
+html:fullscreen, html:-webkit-full-screen { background: #000; }
+html:fullscreen body, html:-webkit-full-screen body { background: #000; }
 #game {
   position: absolute; inset: 0; width: 100%; height: 100%;
   display: block; touch-action: none; outline: none; background: #030408;
@@ -424,23 +426,41 @@ button { font-family: inherit; cursor: pointer; color: var(--ink); }
 .rh-btn:active { transform: scale(.97); }
 .rh-btn small { margin-left: 4px; font-size: 10px; font-weight: 700; opacity: .75; }
 
-/* ---------------- 경비 아저씨 대화창 ---------------- */
+/* ---------------- 경비 아저씨 대화창 (화면 하단 · 검은 박스 + 흰 글씨) ---------------- */
 #dialog {
-  position: absolute; left: 50%; bottom: calc(118px + var(--safe-b)); transform: translateX(-50%);
-  width: min(460px, 88vw); z-index: 22; pointer-events: auto;
+  position: absolute; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%);
+  width: min(520px, 62vw); z-index: 22; pointer-events: auto;
 }
 .dlg-box {
-  padding: 12px 15px 13px; border-radius: 14px;
-  background: rgba(8, 12, 18, .93); border: 1px solid rgba(160, 190, 225, .45);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, .7), 0 0 18px rgba(120, 160, 210, .14);
+  padding: 13px 16px 14px; border-radius: 12px;
+  background: rgba(0, 0, 0, .95); border: 1px solid rgba(255, 255, 255, .28);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .88), 0 0 0 1px rgba(0, 0, 0, .8);
 }
-.dlg-who { font-size: 11px; font-weight: 900; color: #9cc4ee; letter-spacing: .02em; margin-bottom: 5px; }
-.dlg-line { margin: 0 0 10px; font-size: 13.5px; font-weight: 800; line-height: 1.5; color: #f0f4f9; letter-spacing: -.01em; }
+.dlg-who { font-size: 11px; font-weight: 900; color: #fff; opacity: .72; letter-spacing: .04em; margin-bottom: 5px; }
+.dlg-line { margin: 0 0 10px; font-size: 14px; font-weight: 800; line-height: 1.55; color: #fff; letter-spacing: -.01em; }
 .dlg-choices { display: flex; flex-direction: column; gap: 6px; }
-.dlg-choices .btn { width: 100%; }
-#dlgOk { width: 100%; min-height: 38px; font-size: 13.5px; }
+.dlg-choices .btn, #dlgOk {
+  width: 100%; background: #000; color: #fff; border: 1px solid rgba(255, 255, 255, .62);
+  box-shadow: none; text-shadow: none;
+}
+.dlg-choices .btn:active, #dlgOk:active { background: rgba(255, 255, 255, .16); }
+#dlgOk { min-height: 38px; font-size: 13.5px; font-weight: 900; background: #fff; color: #000; border-color: #fff; }
+/* 모바일 가로: 하단 안전영역에 붙이되 조이스틱(왼쪽)·조작 버튼(오른쪽) 사이 빈 공간에 */
+@media (orientation: landscape) and (max-height: 520px) {
+  #dialog { bottom: calc(12px + var(--safe-b)); width: min(420px, calc(100vw - 392px)); }
+  .dlg-box { padding: 10px 13px 11px; }
+  .dlg-who { margin-bottom: 3px; }
+  .dlg-line { font-size: 12.5px; line-height: 1.45; margin-bottom: 8px; }
+  .dlg-choices { gap: 5px; }
+  .dlg-choices .btn { min-height: 32px; }
+  #dlgOk { min-height: 34px; }
+}
+/* 아주 좁은 가로 화면: 양옆 컨트롤과 겹치지 않게 컨트롤 위쪽으로 */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 640px) {
+  #dialog { bottom: calc(152px + var(--safe-b)); width: min(400px, 86vw); }
+}
 @media (orientation: portrait) {
-  #dialog { bottom: calc(200px + var(--safe-b)); }
+  #dialog { bottom: calc(170px + var(--safe-b)); width: min(440px, 92vw); }
   #dialog + #note { top: calc(150px + var(--safe-t)); }
 }
 

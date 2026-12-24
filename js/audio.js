@@ -1,5 +1,5 @@
 /* =====================================================
-   저사양 호러 — Web Audio 프로시저럴 사운드 (외부 파일 없음)
+   저사양 호러 — Web Audio 프로시저럴 사운드 + 전용 점프스케어 MP3
    ===================================================== */
 window.LSHAudio = (function () {
   let ctx = null, master = null, comp = null;
@@ -8,6 +8,8 @@ window.LSHAudio = (function () {
   let rainGain = null, rainLP = null, rainSrc = null, rainMode = 0;
   let muted = false, paused = false, playing = false;
   let creepTimer = null;
+  let jumpBuf = null, jumpLoading = false, jumpFailed = false, jumpLastUsedMp3 = null, jumpPlays = 0;
+  const JUMP_URL = 'assets/monster_jumpscare.mp3';
 
   function init() {
     if (ctx) return ctx;
@@ -29,7 +31,32 @@ window.LSHAudio = (function () {
     buildDrone();
     buildRain();
     creepLoop();
+    preloadJumpscare();
     return ctx;
+  }
+
+  /* ---------- 전용 괴물 점프스케어 비명 MP3 프리로드(디코딩) ---------- */
+  function preloadJumpscare() {
+    if (!ctx || jumpBuf || jumpLoading) return;
+    jumpLoading = true;
+    try {
+      fetch(JUMP_URL).then(function (res) {
+        if (!res || !res.ok) throw new Error('jumpscare fetch ' + (res && res.status));
+        return res.arrayBuffer();
+      }).then(function (ab) {
+        return new Promise(function (resolve, reject) {
+          let settled = false;
+          const ok = function (b) { if (!settled) { settled = true; jumpBuf = b; } resolve(b); };
+          const bad = function (e) { if (!settled) { settled = true; jumpFailed = true; reject(e); } };
+          let ret;
+          try { ret = ctx.decodeAudioData(ab.slice(0), ok, bad); } catch (e) { bad(e); return; }
+          if (ret && typeof ret.then === 'function') ret.then(ok, bad);
+        });
+      }).catch(function () { jumpFailed = true; }).then(function () { jumpLoading = false; });
+    } catch (e) { jumpLoading = false; jumpFailed = true; }
+  }
+  function jumpscareInfo() {
+    return { ready: !!jumpBuf, loading: jumpLoading, failed: jumpFailed, lastUsedMp3: jumpLastUsedMp3, plays: jumpPlays, src: JUMP_URL };
   }
 
   /* ---------- 비 소리 (야외 또렷 / 실내 먹먹) ---------- */
@@ -289,6 +316,23 @@ window.LSHAudio = (function () {
   }
 
   function jumpscare() {
+    if (!ctx || muted) return;
+    // 전용 괴물 비명 MP3가 준비됐으면 최대 임팩트 볼륨으로 재생
+    if (jumpBuf) {
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = jumpBuf;
+        const g = ctx.createGain();
+        g.gain.value = 1.25;          // 최대 임팩트 볼륨
+        src.connect(g); g.connect(master);
+        src.start(0);
+        jumpLastUsedMp3 = true;
+        jumpPlays++;
+        return;
+      } catch (e) {}
+    }
+    // 폴백: 아직 디코딩 전이거나 재생 실패 시 프로시저럴 비명
+    jumpLastUsedMp3 = false;
     noise({ dur: 0.7, gain: 0.7, f0: 3400, Q: 0.7, type: 'lowpass', attack: 0.004 });
     noise({ dur: 0.4, gain: 0.35, f0: 1600, f1: 300, Q: 1.5, type: 'bandpass' });
     tone({ type: 'sawtooth', f0: 1300, f1: 62, dur: 0.62, gain: 0.42 });
@@ -329,6 +373,7 @@ window.LSHAudio = (function () {
     click: click, footstep: footstep, heartbeat: heartbeat, stalkerStep: stalkerStep,
     flashlight: flashlight, key: key, battery: battery, locker: locker, locked: locked,
     exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare,
+    preloadJumpscare: preloadJumpscare, jumpscareInfo: jumpscareInfo,
     setRain: setRain, thunder: thunder, breaker: breaker, scream: scream, drag: drag
   };
 })();
