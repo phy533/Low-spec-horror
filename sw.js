@@ -1,16 +1,16 @@
-/* 저사양 호러 — 기본 오프라인 캐시 서비스 워커 (ALPHA v1.1.2) */
-const CACHE = 'lsh-v1.1.2';
+/* 저사양 호러 — 기본 오프라인 캐시 서비스 워커 (ALPHA v1.1.3) */
+const CACHE = 'lsh-v1.1.3';
 const CORE = [
   './',
   './index.html',
-  './css/style.css?v=4',
-  './js/audio.js?v=4',
-  './js/game.js?v=4',
+  './css/style.css?v=5',
+  './js/audio.js?v=5',
+  './js/game.js?v=5',
   './assets/monster_jumpscare.mp3',
   './assets/rain_forest_night.mp3',
   './manifest.webmanifest',
-  './icon-192.png?v=4',
-  './icon-512.png?v=4'
+  './icon-192.png?v=5',
+  './icon-512.png?v=5'
 ];
 
 self.addEventListener('install', (e) => {
