@@ -1027,8 +1027,8 @@ function startBlackout() {
   S.guard.dirBeforeTalk = null;
   S.cutX0 = guardRoot ? guardRoot.position.x : S.guard.x;
   S.cutZ0 = S.guard.z;
-  // 경비 아저씨가 바라보는 방향(복도 끝) — 이쪽이 어둠이 가라앉고 괴물 팔이 뻗어 나온다
-  S.cutDir = (-Math.sin(S.guard.yaw)) >= 0 ? 1 : -1;
+  // 경비 아저씨가 바라보는(걸어가던) 방향(복도 끝) — 이쪽이 어둠이 가라앉고 괴물 팔이 뻗어 나온다
+  S.cutDir = S.guard.dir >= 0 ? 1 : -1;
   S.guard.dir = S.cutDir;   // 주시 방향 유지
 }
 // 정전 직후: 바라보는 앞쪽이 칠흑이 되고, 그 어둠 속에서 괴물의 긴 팔+갈고리 손이 뻗어 나와 아저씨를 잡아끈다
