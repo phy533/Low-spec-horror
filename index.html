@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#05070c">
-<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.0.0)</title>
-<meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 손전등을 켜고 어두운 학교 복도에서 열쇠 3개를 모아 비상구로 탈출하라. Low-spec 시리즈.">
+<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.1.0)</title>
+<meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 숙제를 두고 온 밤의 학교에서 갇혔다. 괴물은 앞을 못 보고 소리만 듣는다 — 웅크리고, 숨을 참고, 열쇠 3개를 모아 비상구로 탈출하라. Low-spec 시리즈.">
 <meta name="keywords" content="저사양 호러, Low-spec horror, 공포 게임, 3D 웹 게임, Three.js, 학교 탈출, 모바일 공포게임, 손전등">
 <meta property="og:title" content="저사양 호러 — 밤의 학교 복도 탈출">
 <meta property="og:description" content="손전등과 배터리, 열쇠 3개, 사물함 숨기, 그리고 어둠 속의 무언가. Three.js WebGL 1인칭 공포 게임.">
@@ -13,10 +13,10 @@
 <meta property="og:url" content="https://phy533.github.io/Low-spec-horror/">
 <link rel="canonical" href="https://phy533.github.io/Low-spec-horror/">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA2NCA2NCc+PHJlY3Qgd2lkdGg9JzY0JyBoZWlnaHQ9JzY0JyByeD0nMTInIGZpbGw9JyMwNTA3MGQnLz48cG9seWdvbiBwb2ludHM9JzEwLDQ2IDU4LDE0IDYwLDI0IDI2LDU2JyBmaWxsPScjZmZkZWEwJyBvcGFjaXR5PScuNyIvPjxjaXJjbGUgY3g9JzM4JyBjeT0nMjgnIHI9JzEyJyBmaWxsPScjMDYwNzBiJy8+PGNpcmNsZSBjeD0nMzQnIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PGNpcmNsZSBjeD0nNDInIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PC9zdmc+">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=1">
-<link rel="apple-touch-icon" href="icon-192.png?v=1">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
 <div id="app">
@@ -27,18 +27,6 @@
   <div id="fxDanger" class="fx"></div>
   <div id="fxNoise" class="fx"></div>
   <div id="fxFlash" class="fx"></div>
-
-  <!-- 사물함 숨기 시야 (가로 슬릿) -->
-  <div id="hideMask" class="off" aria-hidden="true">
-    <div class="hs top"></div>
-    <div class="hs bottom"></div>
-    <div class="hs left"></div>
-    <div class="hs right"></div>
-    <div class="hs bar" style="top:34%"></div>
-    <div class="hs bar" style="top:46%"></div>
-    <div class="hs bar" style="top:58%"></div>
-    <div class="hs bar" style="top:70%"></div>
-  </div>
 
   <!-- ======= HUD ======= -->
   <div id="hud" class="off" aria-label="게임 상태">
@@ -53,6 +41,11 @@
       <div class="bar stamina" title="스태미나">
         <span class="ic">👟</span>
         <div class="track"><i id="staFill"></i></div>
+      </div>
+      <div id="noiseStat" class="stat noise lv0" data-lv="0" title="소음 상태 — 괴물은 소리만 듣는다">
+        <span class="ic" id="noiseIc">🔇</span>
+        <div class="nbar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <span class="nlab" id="noiseLab">정지</span>
       </div>
     </div>
 
@@ -77,18 +70,26 @@
       <div class="abtn-col">
         <button id="btnRun" class="abtn run" type="button">🏃 달리기</button>
         <button id="btnFlash" class="abtn flash on" type="button">🔦 손전등</button>
+        <button id="btnCrouch" class="abtn crouch" type="button">🤫 웅크리기</button>
       </div>
     </div>
 
-    <div id="hideHint" class="off">숨는 중 — 추격자가 멀리 있을 때만 안전해</div>
+    <div id="hideHint" class="off">숨는 중 — 조용히 있으면 못 찾는다 · 시점만 돌릴 수 있어</div>
+
+    <!-- 숨 참기 리듬 미니게임 -->
+    <div id="rhythm" class="off" aria-label="숨 참기 타이밍">
+      <div class="rh-head"><span id="rhythmRound">숨 참기 1 / 10</span><div id="rhDots" aria-hidden="true"></div></div>
+      <div id="rhBar"><div id="rhSweet"></div><div id="rhCursor"></div></div>
+      <button id="btnHold" class="rh-btn" type="button">숨 참기 <small>화면 탭 · Space</small></button>
+    </div>
   </div>
 
   <!-- ======= 타이틀 화면 ======= -->
   <div id="titleScreen" class="screen">
     <div class="title-wrap">
-      <div class="title-badge">ALPHA v1.0.0</div>
+      <div class="title-badge">ALPHA v1.1.0</div>
       <h1 class="title-name">저사양 호러</h1>
-      <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 비상구로 탈출하라</p>
+      <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 비상구로 탈출하라<small>괴물은 앞을 못 본다 · 소리만 듣는다</small></p>
       <div class="title-btns">
         <button id="btnStart" class="btn primary" type="button">게임 시작</button>
         <button id="btnTitleSettings" class="btn" type="button">설정</button>
@@ -149,6 +150,26 @@
       <div class="panel-head"><span>업데이트 로그</span><button class="xbtn" id="btnLogClose" type="button" aria-label="닫기">✕</button></div>
       <div class="panel-body log-list">
         <div class="log-item">
+          <div class="log-ver">ALPHA v1.1.0 <span class="log-date">2026-12-24</span></div>
+          <ul>
+            <li>추격자 3D 모델 전면 리뉴얼 — 참고 스케치 기반 웅크린 괴물·거대 곡선 꼬리·촉수·역관절·전용 애니메이션 적용</li>
+            <li>교문 시작 → 비 오는 밤 운동장 → 불 켜진 학교·경비 아저씨 대화 → 깜빡임 정전·경비 아저씨 피습 → 칠흑 속 맹인 괴물 탈출 3단계 도입부</li>
+            <li>비 오는 밤 연출 추가 (빗줄기·실내/야외 빗소리·먼 번개) · 경비 아저씨 3D NPC 순찰·대화·차단기 정전 연출</li>
+            <li>경비 아저씨가 떨어뜨린 손전등 줍기 추가 (정전 중 복도 바닥에 떨어져 희미하게 비춤 · 주워야 손전등 사용 가능)</li>
+            <li>전체 조명 대폭 하향 — 손전등 외 영역 암흑화 및 안개 강화 (정전 이후)</li>
+            <li>괴물은 앞을 못 보고 소리만 듣는다 — 시야 감지 제거, 청각 전용 AI(발소리·손전등·줍기·사물함·비상구 소음 반경) + HUD 소음 표시</li>
+            <li>점프스케어 3D 연출 — 웅크린 머리·촉수·갈고리 손이 화면을 덮침</li>
+            <li>웅크리기 추가 (모바일 토글 / PC C·Ctrl, 시점 하향·무음 이동)</li>
+            <li>모바일 달리기 버튼 토글 방식 변경 (스태미나 0·웅크리기·숨기 시 자동 해제)</li>
+            <li>손전등 저배터리 단계별 깜빡임 강화 (30% 이하)</li>
+            <li>교실·급식실 등 숨을 곳 확대 및 표시 가독성 개선 (총 12곳)</li>
+            <li>사물함 숨기: 전체 틈새 마스크 제거 → 실제 3D 내부 시점 회전 방식</li>
+            <li>사물함 문 3D 개폐 애니메이션 추가</li>
+            <li>사물함 숨 참기 리듬 미니게임 추가 (10번 성공 시 괴물 퇴장 / 실패 시 문을 쾅 열고 발각)</li>
+            <li>오프닝·단서 쪽지 3장·엔딩 스토리 추가 (숙제 두고 온 밤 학교 → 정전 → 탈출)</li>
+          </ul>
+        </div>
+        <div class="log-item">
           <div class="log-ver">ALPHA v1.0.0 <span class="log-date">2026-12-24</span></div>
           <ul>
             <li>최초 공개 — 밤의 학교 복도 1인칭 공포 탈출</li>
@@ -187,13 +208,43 @@
     <div class="result-wrap">
       <div class="result-tag green">탈출 성공</div>
       <h2 class="result-title">비상구로 탈출했다</h2>
-      <p class="result-sub">학교 밖 아침 공기가 차갑게 느껴진다.</p>
+      <p class="result-sub">비상구 철문이 등 뒤에서 닫혔다.</p>
+      <p class="clear-epilogue" id="clearEpilogue">숙제는 무사히 가방 안에 있다. 뒤돌아보니 어두운 1층 창문 너머로, 긴 꼬리 그림자 하나가 천천히 사라졌다.</p>
       <div class="result-stats" id="clearStats"></div>
       <div class="result-btns">
         <button id="btnAgain" class="btn primary" type="button">다시 하기</button>
         <button id="btnClearTitle" class="btn ghost" type="button">타이틀로</button>
       </div>
     </div>
+  </div>
+
+  <!-- ======= 오프닝 인트로 (검은 화면 + 흰 글씨) ======= -->
+  <div id="intro" class="hidden" role="dialog" aria-label="오프닝">
+    <p id="introLine" class="intro-line"></p>
+    <div class="intro-foot">
+      <span id="introCount">1 / 3</span>
+      <button id="btnIntroSkip" type="button">건너뛰기</button>
+    </div>
+  </div>
+
+  <!-- ======= 경비 아저씨 대화창 ======= -->
+  <div id="dialog" class="hidden" role="dialog" aria-label="경비 아저씨">
+    <div class="dlg-box">
+      <div class="dlg-who">경비 아저씨</div>
+      <p id="dlgLine" class="dlg-line"></p>
+      <div id="dlgChoices" class="dlg-choices">
+        <button id="dlgChoice1" class="btn sm" type="button">숙제 챙기러 왔어요</button>
+        <button id="dlgChoice2" class="btn sm hidden" type="button">숙제 챙기러 왔어요</button>
+      </div>
+      <button id="dlgOk" class="btn primary hidden" type="button">알겠어요</button>
+    </div>
+  </div>
+
+  <!-- ======= 열쇠 단서 쪽지 ======= -->
+  <div id="note" class="off" role="note">
+    <div class="note-head"><span id="noteTitle">쪽지</span><button id="btnNoteClose" type="button" aria-label="닫기">✕</button></div>
+    <p id="noteBody"></p>
+    <div class="note-foot">탭하면 닫힘</div>
   </div>
 
   <!-- ======= 부팅 ======= -->
@@ -218,8 +269,8 @@ window.__LSH_LIBS__ = [
   ] }
 ];
 </script>
-<script src="js/audio.js?v=1"></script>
-<script src="js/game.js?v=1" onerror="window.__lshScriptError=true"></script>
+<script src="js/audio.js?v=2"></script>
+<script src="js/game.js?v=2" onerror="window.__lshScriptError=true"></script>
 <script>
 (function () {
   var boot = document.getElementById('boot');

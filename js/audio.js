@@ -5,6 +5,7 @@ window.LSHAudio = (function () {
   let ctx = null, master = null, comp = null;
   let noiseBuf = null;
   let ambientGain = null, droneGain = null;
+  let rainGain = null, rainLP = null, rainSrc = null, rainMode = 0;
   let muted = false, paused = false, playing = false;
   let creepTimer = null;
 
@@ -26,8 +27,65 @@ window.LSHAudio = (function () {
 
     buildAmbient();
     buildDrone();
+    buildRain();
     creepLoop();
     return ctx;
+  }
+
+  /* ---------- 비 소리 (야외 또렷 / 실내 먹먹) ---------- */
+  function buildRain() {
+    rainGain = ctx.createGain(); rainGain.gain.value = 0.0001;
+    rainGain.connect(master);
+    rainLP = ctx.createBiquadFilter(); rainLP.type = 'lowpass'; rainLP.frequency.value = 2200; rainLP.Q.value = 0.5;
+    rainLP.connect(rainGain);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 520; hp.Q.value = 0.4;
+    hp.connect(rainLP);
+    rainSrc = ctx.createBufferSource(); rainSrc.buffer = noiseBuf; rainSrc.loop = true; rainSrc.playbackRate.value = 0.85;
+    rainSrc.connect(hp); rainSrc.start();
+    // 빗방울이 세차게 쏟아지는 듯한 아주 느린 맥동
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.21;
+    const lg = ctx.createGain(); lg.gain.value = 0.018;
+    lfo.connect(lg); lg.connect(rainGain.gain); lfo.start();
+  }
+  function setRain(mode) {
+    // 0: 끔, 1: 야외(또렷한 빗소리), 2: 실내(로우패스로 먹먹하게)
+    if (mode === rainMode) return;
+    rainMode = mode;
+    if (!ctx || !rainGain) return;
+    const t = nw();
+    const g = mode === 1 ? 0.17 : mode === 2 ? 0.055 : 0.0001;
+    const f = mode === 1 ? 2300 : 400;
+    rainGain.gain.setTargetAtTime(g, t, mode === 0 ? 0.25 : 0.7);
+    rainLP.frequency.setTargetAtTime(f, t, 0.55);
+  }
+  function thunder() {
+    if (!ctx || muted) return;
+    noise({ dur: 1.9, gain: 0.2, f0: 120, f1: 44, Q: 0.7, type: 'lowpass', attack: 0.06, rate: 0.5 });
+    noise({ dur: 0.5, gain: 0.05, f0: 340, Q: 0.5, type: 'lowpass', attack: 0.02 });
+  }
+  // 차단기 떨어지는 소리: 뚝—
+  function breaker() {
+    if (!ctx || muted) return;
+    noise({ dur: 0.08, gain: 0.5, f0: 1900, Q: 0.8, type: 'highpass', attack: 0.002 });
+    tone({ type: 'square', f0: 150, f1: 46, dur: 0.18, gain: 0.45 });
+    noise({ dur: 0.5, gain: 0.16, f0: 320, f1: 85, Q: 0.8, type: 'lowpass', t: 0.02 });
+    tone({ type: 'sine', f0: 60, f1: 30, dur: 0.7, gain: 0.55, t: 0.03 });
+  }
+  // 경비 아저씨의 짧은 비명
+  function scream() {
+    if (!ctx || muted) return;
+    tone({ type: 'sawtooth', f0: 540, f1: 280, dur: 0.36, gain: 0.2, lp: 1800, q: 2, attack: 0.02 });
+    tone({ type: 'sawtooth', f0: 700, f1: 340, dur: 0.3, gain: 0.12, lp: 2000, q: 2, t: 0.02, attack: 0.02 });
+    noise({ dur: 0.3, gain: 0.12, f0: 1400, f1: 650, Q: 1.6, type: 'bandpass', attack: 0.02 });
+  }
+  // 바닥을 긁으며 질질 끌려가는 소리
+  function drag() {
+    if (!ctx || muted) return;
+    noise({ dur: 0.75, gain: 0.16, f0: 240, f1: 130, Q: 1.1, type: 'bandpass', attack: 0.05 });
+    noise({ dur: 0.6, gain: 0.13, f0: 200, f1: 120, Q: 1.2, type: 'bandpass', t: 0.85, attack: 0.05 });
+    noise({ dur: 0.5, gain: 0.08, f0: 160, f1: 95, Q: 1.0, type: 'lowpass', t: 1.55, attack: 0.08 });
+    tone({ type: 'sine', f0: 62, f1: 40, dur: 0.5, gain: 0.18, t: 0.1 });
+    tone({ type: 'sine', f0: 58, f1: 38, dur: 0.45, gain: 0.14, t: 1.0 });
   }
 
   function nw() { return ctx.currentTime; }
@@ -156,11 +214,12 @@ window.LSHAudio = (function () {
 
   function click() { tone({ type: 'square', f0: 1250, f1: 880, dur: 0.022, gain: 0.10 }); noise({ dur: 0.018, gain: 0.16, f0: 2400, Q: 0.8 }); }
 
-  function footstep(run) {
+  function footstep(run, quiet) {
     if (!ctx || muted) return;
     const r = 0.9 + Math.random() * 0.25;
-    noise({ dur: 0.075, gain: run ? 0.26 : 0.11, f0: (run ? 900 : 640) * r, Q: 0.9 });
-    tone({ type: 'sine', f0: 86 * r, f1: 52, dur: 0.065, gain: run ? 0.26 : 0.11 });
+    // 웅크려 걷기(quiet): 거의 들리지 않을 만큼 아주 작은 발소리
+    noise({ dur: 0.07, gain: quiet ? 0.03 : (run ? 0.26 : 0.11), f0: (run ? 900 : quiet ? 470 : 640) * r, Q: 0.9 });
+    tone({ type: 'sine', f0: (quiet ? 68 : 86) * r, f1: 52, dur: 0.055, gain: quiet ? 0.024 : (run ? 0.26 : 0.11) });
   }
 
   function heartbeat(strength) {
@@ -194,10 +253,11 @@ window.LSHAudio = (function () {
     tone({ type: 'sine', f0: 950, dur: 0.09, gain: 0.09, t: 0.13 });
   }
 
-  function locker() {
-    noise({ dur: 0.14, gain: 0.16, f0: 320, Q: 2.4 });
-    tone({ type: 'sawtooth', f0: 215, f1: 118, dur: 0.4, gain: 0.09, lp: 900, q: 3 });
-    noise({ dur: 0.22, gain: 0.07, f0: 780, f1: 520, Q: 4, t: 0.06 });
+  function locker(soft) {
+    const s = soft ? 0.4 : 1;   // soft: 조용히 닫힐 때
+    noise({ dur: 0.14, gain: 0.16 * s, f0: 320, Q: 2.4 });
+    tone({ type: 'sawtooth', f0: soft ? 165 : 215, f1: 118, dur: 0.4, gain: 0.09 * s, lp: 900, q: 3 });
+    noise({ dur: 0.22, gain: 0.07 * s, f0: 780, f1: 520, Q: 4, t: 0.06 });
   }
 
   function locked() {
@@ -268,6 +328,7 @@ window.LSHAudio = (function () {
     setPaused: setPaused, setPlaying: setPlaying, setDrone: setDrone,
     click: click, footstep: footstep, heartbeat: heartbeat, stalkerStep: stalkerStep,
     flashlight: flashlight, key: key, battery: battery, locker: locker, locked: locked,
-    exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare
+    exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare,
+    setRain: setRain, thunder: thunder, breaker: breaker, scream: scream, drag: drag
   };
 })();
