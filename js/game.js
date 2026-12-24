@@ -1,5 +1,5 @@
 /* =====================================================
-   저사양 호러 — ALPHA v1.1.4
+   저사양 호러 — ALPHA v1.1.5
    Three.js WebGL2 1인칭 공포: 밤의 학교 복도 탈출
    ===================================================== */
 (function () {
@@ -15,7 +15,7 @@ const dom = {};
  'btnMute', 'btnGear', 'btnPause', 'prompt', 'joy', 'joyKnob', 'btnAct', 'btnActIc', 'btnActTxt', 'btnRun', 'btnFlash', 'btnCrouch',
  'noiseStat', 'noiseIc', 'noiseLab', 'rhythm', 'rhythmRound', 'rhDots', 'rhSweet', 'rhCursor', 'btnHold',
  'intro', 'introLine', 'introCount', 'btnIntroSkip', 'note', 'noteTitle', 'noteBody', 'btnNoteClose',
- 'dialog', 'dlgLine', 'dlgChoices', 'dlgChoice1', 'dlgChoice2', 'dlgOk',
+ 'dialog', 'dlgWho', 'dlgLine', 'dlgChoices', 'dlgChoice1', 'dlgChoice2', 'dlgOk',
  'hideHint', 'titleScreen', 'btnStart', 'btnTitleSettings', 'btnTitleLog', 'pauseModal', 'pauseInfo', 'btnResume',
  'btnPauseSettings', 'btnPauseRestart', 'btnPauseTitle', 'settingsModal', 'btnSettingsClose', 'setSens', 'sensVal',
  'setMute', 'setLowSpec', 'setEffects', 'setVibrate', 'setFullscreen', 'logModal', 'btnLogClose', 'overScreen', 'overSub', 'overStats',
@@ -34,7 +34,7 @@ const STAM_MAX = 100, STAM_DRAIN = 16, STAM_REGEN = 13;
 const BATTERY_MAX = 100, BATTERY_DRAIN = 1.15, BATTERY_GAIN = 38;
 const STALK_R = 0.33, STALK_PATROL = 1.28, STALK_SEARCH = 1.95, STALK_CHASE = 3.55;
 const GS = 0.5, GW = Math.round(W / GS), GH = Math.round(D / GS);
-const VERSION = 'ALPHA v1.1.4';
+const VERSION = 'ALPHA v1.1.5';
 const CUT_ARM_L = 2.05;      // 어둠에서 뻗어 나오는 괴물 팔: 어깨 → 손목 길이
 const CUT_VOID_D = 3.7;      // 경비 아저씨가 서 있는 곳에서 바라보는 앞쪽 어둠 장막까지 거리
 const CUT_REACH_T0 = 0.10;   // 팔이 어둠에서 뻗기 시작하는 시점
@@ -44,6 +44,7 @@ const JUMP_FALLBACK_DUR = 2.6; // 점프스케어 비명 길이(2.60초) — 이
 const PIXEL_RATIO_MAX = 1.15, PIXEL_RATIO_LOW = 0.85; // v1.1.3 픽셀 비율 상한(기본 1.15 · 저사양 0.85) — 모바일 GPU 부하 절감
 const GUARD_WALK_SPD = 2.4;    // 경비 아저씨 동행 이동 속도 — 따라가기 좋은 속도
 const GUARD_STOP_X = 4.6;      // 비상구(동쪽 x 65.4) 반대쪽 서쪽 끝 벽(x 0.4)에서 약 4.2m 앞 — 여기서 정전·피습
+const GUARD_TALK_DIST = 2.4;   // v1.1.5: 경비 아저씨가 학생을 발견하고 다가와 멈춰 서는 대화 거리(m)
 
 /* 청각 반경(m) — 괴물은 눈이 없다. 소리만 듣는다. */
 const NOISE = { IDLE: 0, CROUCH: 2.0, WALK: 6.0, RUN: 15.0, FLASH: 8.0, PICKUP: 9.0, LOCKER: 10.5, EXIT: 12.0 };
@@ -60,7 +61,10 @@ const KEY_NOTES = [
   { t: '쪽지 3 — 찢어진 마지막 줄', b: '열쇠가 다 모였다. 동쪽 끝 초록색 비상구다. …뒤에서 발소리가 멈췄다.' }
 ];
 
-let TORCH_I = 78, SPILL_I = 0.5;
+// v1.1.5: 손전등 빔을 좁은 레이저 핫스팟(0.50rad·penumbra 0.42·decay 1.75·세기 78)에서
+//         넓고 부드럽게 퍼지는 손전등(각도 0.80rad·penumbra 0.87·decay 1.05·세기 14·거리 30m)으로 조정 — 근거리 백색 포화 제거
+let TORCH_I = 14, SPILL_I = 0.5;
+const TORCH_ANGLE = 0.80, TORCH_PENUMBRA = 0.87, TORCH_DECAY = 1.05, TORCH_DIST = 30;
 
 /* ---------------- 상태 ---------------- */
 const S = {
@@ -77,7 +81,8 @@ const S = {
   phase: 'yard', hemiBase: HEMI_I, dirBase: DIR_I, blackoutFlick: 1, blackoutT: 8, blackoutT2: 0,
   dialogOpen: false, pendingToast: null, talkPos: null, cutT: 0, cutDur: 2.25, cutX0: 0, cutZ0: 0, cutDir: 1, cutGrabbed: false, cutPause: false,
   hasFlashlight: false, torchPickPos: null,
-  guard: { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, swing: 0, dirBeforeTalk: null },
+  guard: { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, approach: false, swing: 0, dirBeforeTalk: null },
+  dlgStep: 0,
   sens: 1.0, muted: false, lowSpec: false, effects: true, vibrate: true, fullscreen: true,
   danger: 0, shake: 0, hbT: 0,
   toast: '', toastT: 0,
@@ -108,6 +113,7 @@ const look = { id: null, x: 0, y: 0 };
 /* ---------------- Three.js 오브젝트 ---------------- */
 let renderer, scene, cam;
 let yardGroup = null, indoorGroup = null;      // v1.1.3: 야외/실내 구역 컬링용 그룹
+let yardFacadeGroup = null;                    // v1.1.5: 야외 2~4층 외벽 장식(실내에선 안 보이므로 실내에서 끔)
 let lampLights = [], floor2Lights = [], yardLampLight = null;   // 구간별로 켜고 끄는 동적 라이트
 let perfFrameEma = 0;                          // 최근 프레임 간격 EMA(ms)
 let hemi, dirLight, torch, torchTarget, spill, exitLight;
@@ -1350,6 +1356,9 @@ function buildYard() {
   const FACADE_TOP = STORY_H * N_FLOORS + 0.15;
   const facade = new THREE.Mesh(new THREE.BoxGeometry(W, FACADE_TOP - 3.1, 0.28), new THREE.MeshStandardMaterial({ color: 0x525b68, roughness: 0.9, emissive: 0x10161f, emissiveIntensity: 0.6 }));
   facade.position.set(W / 2, (3.1 + FACADE_TOP) / 2, D + 0.14); scene.add(facade);
+  // v1.1.5: 2~4층 외벽 장식(외벽 띠·기둥·옥상 난간·창문 줄)은 실내 1층 창/현관에서 보이지 않으므로 따로 묶어 실내에선 끈다
+  yardFacadeGroup = new THREE.Group(); yardFacadeGroup.name = 'yardFacade'; scene.add(yardFacadeGroup);
+  const _yardRoot = scene; scene = yardFacadeGroup;
   const bandMat = new THREE.MeshStandardMaterial({ color: 0x76818e, roughness: 0.85, emissive: 0x161d26, emissiveIntensity: 0.5 });
   (function buildFacadeTrim() {
     const fq0 = new THREE.Quaternion(), fv = new THREE.Vector3(), fs = new THREE.Vector3(), fm = new THREE.Matrix4();
@@ -1401,6 +1410,7 @@ function buildYard() {
     wxs.forEach(function (wx, i) { fv.set(wx, 1.95, D + 0.014); fm.compose(fv, fq, fs); im.setMatrixAt(i, fm); });
     im.instanceMatrix.needsUpdate = true; scene.add(im);
   })();
+  scene = _yardRoot;   // v1.1.5: 다시 야외 본체(현관 문틀·차양·출입문·빗줄기)로
   const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x4b443a, roughness: 0.8 });
   (function buildEntranceJambs() {
     const pxs = [49.25, 51.75];
@@ -1439,12 +1449,16 @@ function buildYard() {
   scene = _scene;
 }
 
+// v1.1.5: 비는 학교 건물(0..W × 0..D) 
+// 밖 — 운동장·교문 앞 도로 위에만 내린다. 실내(천장·복도·교실·창틀 안)로는 절대 들어오지 않는다
+const RAIN_X0 = 0.45, RAIN_X1 = W - 0.45, RAIN_Z0 = D + 0.45, RAIN_Z1 = OUTER_Z - 0.15, RAIN_H = 12.4;
+const RAIN_N = 560;
 function buildRainFX() {
-  const N = 260;
+  const N = RAIN_N;
   const pos = new Float32Array(N * 2 * 3);
   rainVel = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const x = (Math.random() - 0.5) * 30, z = (Math.random() - 0.5) * 30, y = Math.random() * 12;
+    const x = RAIN_X0 + Math.random() * (RAIN_X1 - RAIN_X0), z = RAIN_Z0 + Math.random() * (RAIN_Z1 - RAIN_Z0), y = Math.random() * RAIN_H;
     rainVel[i] = 9 + Math.random() * 5;
     pos[i * 6] = x; pos[i * 6 + 1] = y; pos[i * 6 + 2] = z;
     pos[i * 6 + 3] = x + 0.06; pos[i * 6 + 4] = y - 0.42; pos[i * 6 + 5] = z + 0.02;
@@ -1453,25 +1467,26 @@ function buildRainFX() {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.LineBasicMaterial({ color: 0xa6bcdc, transparent: true, opacity: 0.4, fog: false });
   rainLines = new THREE.LineSegments(geo, mat);
+  rainLines.name = 'rain';
   rainLines.frustumCulled = false;
   rainLines.visible = false;
+  rainLines.position.set(0, 0, 0);   // 월드 좌표 고정 — 플레이어를 따라 움직이지 않으므로 건물 안으로 밀려들지 않는다
   scene.add(rainLines);
 }
 
 function updateRain(dt) {
-  const outdoors = (S.screen === 'playing' || S.screen === 'jump') && S.phase === 'yard';
+  const playing = (S.screen === 'playing' || S.screen === 'jump');
+  const outdoors = playing && S.phase === 'yard';
   if (rainLines) {
-    rainLines.visible = outdoors;
-    if (outdoors) {
-      const p = player;
-      rainLines.position.set(p.x, 0, p.z);
+    rainLines.visible = playing;   // v1.1.5: 실내에서도 창·현관 밖으로만 보인다 — 빗줄기 좌표는 전부 건물 밖(운동장·도로) 고정
+    if (playing) {
       const arr = rainLines.geometry.attributes.position.array;
-      const pairs = S.lowSpec ? 130 : 260;      // 저사양 모드: 빗줄기 절반
+      const pairs = S.lowSpec ? 280 : RAIN_N;      // 저사양 모드: 빗줄기 절반
       if (rainPairs !== pairs) { rainPairs = pairs; rainLines.geometry.setDrawRange(0, pairs * 2); }
       for (let i = 0; i < pairs; i++) {
         const i6 = i * 6;
         let y = arr[i6 + 1] - rainVel[i] * dt;
-        if (y < -0.3) y += 12.4;
+        if (y < -0.3) y += RAIN_H;
         arr[i6 + 1] = y; arr[i6 + 4] = y - 0.42;
       }
       rainLines.geometry.attributes.position.needsUpdate = true;
@@ -1517,7 +1532,7 @@ function enterSchool() {
   if (S.phase !== 'yard') return;
   S.phase = 'lit'; S.enteredSchool = true;
   setLighting('lit');
-  S.guard = { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, swing: 0, dirBeforeTalk: null };
+  S.guard = { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, approach: false, swing: 0, dirBeforeTalk: null };
   if (guardRoot) { guardRoot.visible = true; guardRoot.position.set(S.guard.x, 0, S.guard.z); guardRoot.rotation.set(0, S.guard.yaw, 0); }
   A.click();
   showToast('현관 홀 안 — 복도에서 발소리가 들린다', 2.2);
@@ -1526,25 +1541,45 @@ function enterSchool() {
 function openGuardDialog() {
   if (S.dialogOpen || !dom.dialog) return;
   S.dialogOpen = true;
+  S.dlgStep = 0;
   S.guard.talk = true;
+  S.guard.approach = false;
   S.guard.dirBeforeTalk = S.guard.dir;
+  if (dom.dlgWho) dom.dlgWho.textContent = '경비 아저씨';
   dom.dlgLine.textContent = '어이 학생, 이 비 오는 밤에 왜 왔어?';
   dom.dlgChoices.classList.remove('hidden');
   dom.dlgOk.classList.add('hidden');
   dom.dialog.classList.remove('hidden');
   A.click();
 }
+// v1.1.5: [숙제 챙기러 왔어요] 선택 → 하단 검은 대화창에 학생(나)의 대답을 먼저 보여 준다
 function chooseGuardDialog() {
   if (!S.dialogOpen) return;
   A.click();
-  dom.dlgLine.textContent = '알겠다. 어두우니까 같이 가 줄게, 이쪽으로 와.';
+  S.dlgStep = 1;
+  if (dom.dlgWho) dom.dlgWho.textContent = '나 · 학생';
+  dom.dlgLine.textContent = '숙제 챙기러 왔어요.';
   dom.dlgChoices.classList.add('hidden');
+  dom.dlgOk.textContent = '계속';
   dom.dlgOk.classList.remove('hidden');
+}
+// v1.1.5: 학생의 대답 다음 → 경비 아저씨의 응답
+function guardDialogReply() {
+  S.dlgStep = 2;
+  if (dom.dlgWho) dom.dlgWho.textContent = '경비 아저씨';
+  dom.dlgLine.textContent = '알겠다. 어두우니까 같이 가 줄게, 이쪽으로 와.';
+  dom.dlgOk.textContent = '알겠어요';
+}
+function guardDialogAdvance() {
+  if (!S.dialogOpen) return;
+  if (S.dlgStep === 1) { A.click(); guardDialogReply(); }
+  else closeGuardDialog();
 }
 function closeGuardDialog() {
   if (!S.dialogOpen) return;
   A.click();
   S.dialogOpen = false;
+  S.dlgStep = 0;
   dom.dialog.classList.add('hidden');
   const G = S.guard;
   if (!G.talked) {
@@ -1612,8 +1647,12 @@ function updatePhase(dt) {
   if (S.phase === 'lit') {
     S.blackoutFlick = 1;
     animGuard(dt);
+    // v1.1.5: 학생을 발견하면 바로 묻지 않고 — 몸을 돌려 대화 거리(GUARD_TALK_DIST ≈ 2.4m)까지 다가온 뒤 대화창을 연다
     if (!S.dialogOpen && !G.talked && S.levelY < 0.5 && guardRoot && guardRoot.visible) {
-      if (Math.hypot(G.x - player.x, G.z - player.z) < 4.0) openGuardDialog();
+      const gpD = Math.hypot(G.x - player.x, G.z - player.z);
+      if (!G.approach) { if (gpD < 4.2) G.approach = true; }
+      else if (gpD <= GUARD_TALK_DIST + 0.08) { G.approach = false; openGuardDialog(); }
+      else if (gpD > 7.0) { G.approach = false; }
     }
     if (G.talked) {
       if (S.blackoutT > 0) S.blackoutT -= dt;
@@ -1808,21 +1847,30 @@ function animGuard(dt) {
   // v1.1.3: 대화가 끝나면 비상구(동쪽) 반대쪽 — 서쪽 끝 벽을 향해 학생과 함께 걸어간다(끝 벽 앞 GUARD_STOP_X에서 정지)
   G.walking = false;
   if (!G.talk && !blackout) {
-    // 대화 전에는 천천히 순찰(1.05m/s) — 학생이 따라와 말을 걸면 그때부터 동행 속도(2.4m/s)로 서쪽 끝 벽까지
-    const spd = G.talked ? GUARD_WALK_SPD : 1.05;
-    if (G.dir < 0) {
-      if (G.x > GUARD_STOP_X) {
-        G.x = Math.max(GUARD_STOP_X, G.x - spd * dt);
-        G.phase += dt * (G.talked ? 9.4 : 4.6); G.walking = true;
+    if (G.approach && !G.talked) {
+      // v1.1.5: 학생을 발견 → 몸을 돌려 학생 앞 대화 거리(GUARD_TALK_DIST)까지 걸어와 멈춘다
+      const adx = player.x - G.x, adz = player.z - G.z, ad = Math.hypot(adx, adz);
+      if (ad > 0.001) {
+        const step = Math.min(1.9 * dt, Math.max(0, ad - GUARD_TALK_DIST));
+        if (step > 0) { G.x += adx / ad * step; G.z += adz / ad * step; G.phase += dt * 7.0; G.walking = true; }
       }
     } else {
-      G.x += G.dir * spd * dt;
-      G.phase += dt * (G.talked ? 9.4 : 4.6); G.walking = true;
+      // 대화 전에는 천천히 순찰(1.05m/s) — 학생이 따라와 말을 걸면 그때부터 동행 속도(2.4m/s)로 서쪽 끝 벽까지
+      const spd = G.talked ? GUARD_WALK_SPD : 1.05;
+      if (G.dir < 0) {
+        if (G.x > GUARD_STOP_X) {
+          G.x = Math.max(GUARD_STOP_X, G.x - spd * dt);
+          G.phase += dt * (G.talked ? 9.4 : 4.6); G.walking = true;
+        }
+      } else {
+        G.x += G.dir * spd * dt;
+        G.phase += dt * (G.talked ? 9.4 : 4.6); G.walking = true;
+      }
     }
   }
-  // 대화 중에는 플레이어(카메라) 쪽으로 부드럽게 몸을 돌려 마주 본다 · 끝 벽 앞에서 기다릴 땐 두리번
+  // 대화 중·다가오는 중에는 플레이어(카메라) 쪽으로 부드럽게 몸을 돌려 마주 본다 · 끝 벽 앞에서 기다릴 땐 두리번
   let tgtYaw;
-  if (dialog && cam) {
+  if ((dialog || G.approach) && cam) {
     const dx = cam.position.x - G.x, dz = cam.position.z - G.z;
     tgtYaw = (Math.abs(dx) + Math.abs(dz) > 0.001) ? Math.atan2(-dx, -dz) : G.yaw;
   } else if (G.dir < 0 && !G.talked && G.x <= GUARD_STOP_X + 0.01) {
@@ -1830,7 +1878,7 @@ function animGuard(dt) {
   } else {
     tgtYaw = G.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
   }
-  G.yaw = turnToward(G.yaw, tgtYaw, dt * (dialog ? 6.5 : (blackout ? 6 : 4)));
+  G.yaw = turnToward(G.yaw, tgtYaw, dt * (dialog ? 6.5 : (blackout ? 6 : (G.approach ? 5.5 : 4))));
   guardRoot.rotation.y = G.yaw;
 
   if (blackout) {
@@ -2328,7 +2376,8 @@ function animStalker() {
 
 /* ---------------- 손전등 · 점프스케어(3D 머리·촉수·갈고리 손) ---------------- */
 function buildTorch() {
-  torch = new THREE.SpotLight(0xfff0d2, TORCH_I, 24, 0.50, 0.42, 1.75);
+  // v1.1.5: 넓고 부드러운 빔 — 각도 0.50→0.80rad, penumbra 0.42→0.87, decay 1.75→1.05, 거리 24→30m, 세기 78→14
+  torch = new THREE.SpotLight(0xfff0d2, TORCH_I, TORCH_DIST, TORCH_ANGLE, TORCH_PENUMBRA, TORCH_DECAY);
   torch.position.set(0.26, -0.2, -0.05);
   torchTarget = new THREE.Object3D(); torchTarget.position.set(0.06, -0.12, -6);
   cam.add(torchTarget);
@@ -3105,7 +3154,7 @@ function updateInteract() {
   S.interact = { type: btype, it: bit, hs: bhs, label: blabel, ic: bic };
 }
 
-function showToast(text, dur) { S.toast = text; S.toastT = dur || 2.0; }
+function showToast(text, dur) { /* v1.1.5: 안내 토스트 제거 — 화면에 뜨는 상태·힌트 팝업 없음 */ S.toast = ''; S.toastT = 0; }
 
 function enterLocker(hs) {
   if (!hs || S.rhythmFailPending) return;
@@ -3116,8 +3165,7 @@ function enterLocker(hs) {
   S.crouch = false; S.running = false; S.runToggle = false; S.moving = false;
   A.locker(false); vibrate(16);
   input.moveX = 0; input.moveY = 0; resetJoy();
-  dom.hideHint.classList.remove('off');
-  showToast('숨을 곳 안 — 조용히 있으면 괴물은 못 찾는다', 2.0);
+  // v1.1.5: 상단 '숨는 중' 배너·안내 토스트 표시 안 함 (화면에 뜨는 팝업 없이 몰입 유지)
   if (hideInterior) { hideInterior.position.set(hs.x, 0, hs.z); hideInterior.rotation.y = hs.yaw; hideInterior.visible = true; }
   if (hs.door) { hs.door.target = DOOR_OPEN; hs.door.k = 10; }   // 끼익 — 문이 열린다
   // 문 여닫는 소리만 낸다: 맹목의 괴물은 이 소리를 듣고 문 앞까지 올 뿐 안의 나를 보지 못한다
@@ -3433,7 +3481,7 @@ function updateHUD() {
   let ptext = '', actShow = false, actLabel = '', actIc = '', actCls = 'abtn act';
   if (S.hideId != null) {
     actShow = true; actLabel = '나가기'; actIc = '🚪'; actCls = 'abtn act leave';
-    ptext = S.rhythm.active ? '숨을 참아라 — 타이밍에 맞춰 숨 참기!' : '숨는 중 — 조용히 있으면 못 찾는다';
+    ptext = '';   // v1.1.5: '숨는 중 — …' 상태 배너 제거
   }
   else if (S.interact) {
     actShow = true;
@@ -3450,8 +3498,8 @@ function updateHUD() {
       actLabel = '확인'; actIc = '🚪'; ptext = '정문 확인';
     }
   }
-  if (S.toastT > 0) ptext = S.toast;
   if (S.rhythm.active || S.rhythmFailPending) ptext = '';   // 숨 참기 중엔 리듬 패널만
+  // v1.1.5: 토스트 팝업 제거 — ptext 는 상호작용 안내(숨기·줍기·열기)에만 쓴다
   if (hudCache.prompt !== ptext) {
     hudCache.prompt = ptext;
     dom.prompt.textContent = ptext;
@@ -3500,7 +3548,7 @@ function startGame() {
   S.enteredSchool = false; S.entranceAngle = 1.5; S.boltT = 6 + Math.random() * 6; S.boltOn = 0;
   S.phase = 'yard'; S.blackoutFlick = 1; S.blackoutT = 8; S.blackoutT2 = 0; S.dialogOpen = false; S.pendingToast = null;
   if (dropTorch) dropTorch.visible = false;
-  S.guard = { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, swing: 0, dirBeforeTalk: null };
+  S.guard = { x: 44.0, z: 17.15, dir: -1, yaw: Math.PI / 2, phase: 0, talked: false, talk: false, approach: false, swing: 0, dirBeforeTalk: null };
   if (guardRoot) { guardRoot.visible = false; guardRoot.rotation.set(0, 0, 0); }
   if (cutArmRoot) cutArmRoot.visible = false;
   if (cutVoid) cutVoid.visible = false;
@@ -3732,8 +3780,13 @@ function isInYardZone() {
 function updateZoneCulling() {
   // 교문~운동장(야외)과 학교 안(실내) 중 안 보이는 쪽은 통째로 그리지 않는다
   const inYard = isInYardZone();
-  if (yardGroup) yardGroup.visible = inYard;
+  // v1.1.5: 실내(플레이 중)에서도 창문·현관 밖으로 운동장·교문이 사라지지 않게 야외 그룹을 유지한다.
+  //         단, 실내에서 밖이 보일 수 있는 남쪽 구역(복도·현관 홀·급식실·교실 2-4, z > 13)에 있을 때만 —
+  //         북쪽 교실·2층에서는 밖이 안 보이므로 그대로 끄고, 실내에서 절대 안 보이는 2~4층 외벽 장식(yardFacade)·야외 라이트 2개도 끈다.
+  const inPlay = S.screen === 'playing' || S.screen === 'jump' || S.screen === 'paused';
+  if (yardGroup) yardGroup.visible = inYard || (inPlay && player.z > 13.0);
   if (indoorGroup) indoorGroup.visible = !inYard;
+  if (yardFacadeGroup) yardFacadeGroup.visible = inYard;
 }
 function updateLightZones() {
   const inYard = isInYardZone();
@@ -3742,6 +3795,10 @@ function updateLightZones() {
   if (dirLight) dirLight.visible = !darkPhase;
   // 비상구 초록등: 동쪽 끝 비상구 근처일 때만
   if (exitLight) exitLight.visible = !inYard && Math.abs(player.x - 64.5) < 14 && Math.abs(player.z - 17) < 9;
+  // v1.1.5: 야외 라이트 2개(가로등·현관등)는 야외에 있을 때만 — 실내에서 운동장이 보여도 라이트 수는 늘리지 않는다
+  //         (예외: 불 켜진 구간의 현관 홀에서는 현관등을 켜 둔 상태로 밖에서 들어오는 불빛이 보이게 유지)
+  if (yardLampLight) yardLampLight.visible = inYard;
+  if (entranceLight) entranceLight.visible = inYard || (!inYard && S.screen === 'playing' && player.z > 20.35 && S.phase === 'lit');
   // 천장등 라이트(2개): 불 켜진/깜빡이는 구간에서 가장 가까운 1개만
   if (lampLights.length) {
     let best = null, bestD = 1e9;
@@ -3787,7 +3844,7 @@ function devStartBlackout() {
   if (S.phase === 'yard') enterSchool();
   if (S.phase !== 'lit') return;
   if (S.dialogOpen) { S.dialogOpen = false; dom.dialog.classList.add('hidden'); }
-  S.guard.talked = true; S.guard.talk = false; S.guard.dir = -1;
+  S.guard.talked = true; S.guard.talk = false; S.guard.approach = false; S.guard.dir = -1;
   S.guard.x = GUARD_STOP_X; S.guard.z = 17.15; S.guard.yaw = Math.PI / 2;
   if (guardRoot) { guardRoot.position.set(GUARD_STOP_X, 0, S.guard.z); guardRoot.rotation.y = Math.PI / 2; }
   if (player.z > 21 || Math.abs(player.x - GUARD_STOP_X) > 14) { player.x = 12; player.z = 17; player.yaw = Math.PI / 2; player.pitch = 0; S.levelY = 0; }
@@ -4111,7 +4168,7 @@ function bindInput() {
   if (dom.dialog) {
     dom.dlgChoice1.addEventListener('click', function (e) { e.stopPropagation(); chooseGuardDialog(); });
     dom.dlgChoice2.addEventListener('click', function (e) { e.stopPropagation(); chooseGuardDialog(); });
-    dom.dlgOk.addEventListener('click', function (e) { e.stopPropagation(); closeGuardDialog(); });
+    dom.dlgOk.addEventListener('click', function (e) { e.stopPropagation(); guardDialogAdvance(); });
   }
   // 단서 쪽지: 탭/클릭으로 닫기
   if (dom.note) {
@@ -4334,6 +4391,8 @@ function perfInfo() {
     lights: lights, meshes: meshes, instancedMeshes: instanced,
     pixelRatio: +r.getPixelRatio().toFixed(2), buffer: [r.domElement.width, r.domElement.height],
     yardVisible: !!(yardGroup && yardGroup.visible), indoorVisible: !!(indoorGroup && indoorGroup.visible),
+    yardFacadeVisible: !!(yardFacadeGroup && yardFacadeGroup.visible),
+    rainVisible: !!(rainLines && rainLines.visible),
     frameMs: +perfFrameEma.toFixed(2), fps: perfFrameEma > 0 ? +(1000 / perfFrameEma).toFixed(1) : null
   };
 }
@@ -4362,14 +4421,14 @@ window.__LSH = {
     emitSound: emitSound,
     enterSchool: enterSchool,
     forceHorror: function () {
-      if (S.phase === 'yard') { S.phase = 'lit'; S.enteredSchool = true; S.guard = { x: 44.0, z: 17.15, dir: 1, yaw: Math.PI / 2, phase: 0, talked: true, talk: true, swing: 0, dirBeforeTalk: null }; }
+      if (S.phase === 'yard') { S.phase = 'lit'; S.enteredSchool = true; S.guard = { x: 44.0, z: 17.15, dir: 1, yaw: Math.PI / 2, phase: 0, talked: true, talk: true, approach: false, swing: 0, dirBeforeTalk: null }; }
       if (S.phase === 'lit') { S.cutX0 = S.guard.x; S.cutZ0 = S.guard.z; S.cutDir = 1; }
       if (S.phase !== 'horror') { S.phase = 'blackout_cut'; finishBlackout(); }
     },
     guardInfo: function () {
       return {
         visible: !!(guardRoot && guardRoot.visible), x: +S.guard.x.toFixed(2), z: +S.guard.z.toFixed(2), dir: S.guard.dir,
-        yaw: +S.guard.yaw.toFixed(3), talk: !!S.guard.talk, talked: !!S.guard.talked,
+        yaw: +S.guard.yaw.toFixed(3), talk: !!S.guard.talk, talked: !!S.guard.talked, approach: !!S.guard.approach, dlgStep: S.dlgStep || 0,
         legSwing: guardLegL ? +guardLegL.rotation.x.toFixed(3) : 0,
         headYaw: guardHead ? +guardHead.rotation.y.toFixed(3) : 0,
         rootX: guardRoot ? +guardRoot.position.x.toFixed(2) : null,
@@ -4424,6 +4483,26 @@ window.__LSH = {
     exitHide: exitLocker,
     forceClear: function () { S.keys = 3; clearGame(); },
     forceGameOver: triggerJumpscare,
+    rainInfo: function () {
+      if (!rainLines) return null;
+      const arr = rainLines.geometry.attributes.position.array;
+      const pairs = rainPairs > 0 ? rainPairs : 0;
+      let inside = 0, outside = 0, minZ = 1e9, maxZ = -1e9, minX = 1e9, maxX = -1e9;
+      for (let i = 0; i < pairs; i++) {
+        const x = arr[i * 6] + rainLines.position.x, z = arr[i * 6 + 2] + rainLines.position.z;
+        if (x > 0.02 && x < W - 0.02 && z > 0.02 && z < D + 0.02) inside++;   // 건물 안(0..W × 0..D) 빗줄기 수 — 0이어야 함
+        if (z >= D + 0.02) outside++;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; if (x < minX) minX = x; if (x > maxX) maxX = x;
+      }
+      return { visible: rainLines.visible, pairs: pairs, inside: inside, outside: outside, minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), minX: +minX.toFixed(2), maxX: +maxX.toFixed(2),
+        pos: [rainLines.position.x, rainLines.position.y, rainLines.position.z], drawRange: rainLines.geometry.drawRange.count };
+    },
+    torchInfo: function () {
+      const sp = cam.children.find(function (o) { return o.isSpotLight; });
+      const pl = cam.children.find(function (o) { return o.isPointLight; });
+      return sp ? { intensity: +sp.intensity.toFixed(2), distance: sp.distance, angle: +sp.angle.toFixed(3), penumbra: +sp.penumbra.toFixed(3), decay: +sp.decay.toFixed(3), visible: sp.visible, color: sp.color.getHexString(),
+        spill: pl ? { intensity: +pl.intensity.toFixed(2), distance: pl.distance, decay: pl.decay, visible: pl.visible } : null } : null;
+    },
     setTorchI: function (v) { TORCH_I = v; },
     setLights: function (h, d) { if (h != null) hemi.intensity = h; if (d != null) dirLight.intensity = d; },
     spotFree: spotFree,
@@ -4443,7 +4522,7 @@ window.__LSH = {
     viewInfo: function () { return { w: window.innerWidth, h: window.innerHeight, fov: cam.fov, aspect: cam.aspect, dpr: renderer.getPixelRatio() }; },
     zoneInfo: function () {
       return {
-        inYard: yardGroup ? yardGroup.visible : null, yardVisible: yardGroup ? yardGroup.visible : null, indoorVisible: indoorGroup ? indoorGroup.visible : null,
+        inYard: yardGroup ? yardGroup.visible : null, yardVisible: yardGroup ? yardGroup.visible : null, indoorVisible: indoorGroup ? indoorGroup.visible : null, yardFacadeVisible: yardFacadeGroup ? yardFacadeGroup.visible : null,
         lampLightsOn: lampLights.filter(function (l) { return l.visible; }).length,
         floor2LightsOn: floor2Lights.filter(function (l) { return l.visible; }).length,
         dirVisible: dirLight ? dirLight.visible : null, exitVisible: exitLight ? exitLight.visible : null,
