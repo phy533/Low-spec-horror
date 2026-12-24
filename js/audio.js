@@ -1,0 +1,273 @@
+/* =====================================================
+   저사양 호러 — Web Audio 프로시저럴 사운드 (외부 파일 없음)
+   ===================================================== */
+window.LSHAudio = (function () {
+  let ctx = null, master = null, comp = null;
+  let noiseBuf = null;
+  let ambientGain = null, droneGain = null;
+  let muted = false, paused = false, playing = false;
+  let creepTimer = null;
+
+  function init() {
+    if (ctx) return ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { ctx = new AC(); } catch (e) { ctx = null; return null; }
+    comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -12; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.22;
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 0.85;
+    master.connect(comp); comp.connect(ctx.destination);
+
+    // 흰소음 버퍼 1.6초
+    noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.6), ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    buildAmbient();
+    buildDrone();
+    creepLoop();
+    return ctx;
+  }
+
+  function nw() { return ctx.currentTime; }
+
+  function buildAmbient() {
+    ambientGain = ctx.createGain();
+    ambientGain.gain.value = 0.55;
+    ambientGain.connect(master);
+
+    // 낮게 깔리는 복도 공기 소리
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 96; lp.Q.value = 0.6;
+    const g = ctx.createGain(); g.gain.value = 0.22;
+    src.connect(lp); lp.connect(g); g.connect(ambientGain);
+    src.start();
+
+    // 아주 낮은 배음 두 개 (미세한 맥동)
+    [48.5, 52.3].forEach(function (f, i) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const og = ctx.createGain(); og.gain.value = i === 0 ? 0.055 : 0.04;
+      o.connect(og); og.connect(ambientGain); o.start();
+    });
+
+    // 아주 느린 숨쉬는 듯한 LFO
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.07;
+    const lg = ctx.createGain(); lg.gain.value = 0.12;
+    lfo.connect(lg); lg.connect(ambientGain.gain); lfo.start();
+  }
+
+  function buildDrone() {
+    droneGain = ctx.createGain();
+    droneGain.gain.value = 0.0001;
+    droneGain.connect(master);
+
+    const sum = ctx.createGain(); sum.gain.value = 0.5;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 330; lp.Q.value = 1.2;
+    sum.connect(lp); lp.connect(droneGain);
+
+    [[55.0, 'sawtooth', 0.24], [58.6, 'sawtooth', 0.2], [110.4, 'triangle', 0.16], [164.8, 'sawtooth', 0.06]].forEach(function (a) {
+      const o = ctx.createOscillator(); o.type = a[1]; o.frequency.value = a[0];
+      const g = ctx.createGain(); g.gain.value = a[2];
+      o.connect(g); g.connect(sum); o.start();
+    });
+
+    // 불규칙한 떨림
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.1;
+    const lg = ctx.createGain(); lg.gain.value = 0.16;
+    const trem = ctx.createGain(); trem.gain.value = 0.84;
+    lfo.connect(lg); lg.connect(trem.gain); lfo.start();
+
+    droneGain.disconnect();
+    droneGain.connect(master);
+    // 경로: lp -> trem -> droneGain 으로 재연결
+    lp.disconnect();
+    lp.connect(trem);
+    trem.connect(droneGain);
+  }
+
+  /* ---------- 기본 합성 헬퍼 ---------- */
+  function tone(o) {
+    if (!ctx || muted) return;
+    const t0 = nw() + (o.t || 0);
+    const dur = o.dur || 0.2;
+    const osc = ctx.createOscillator();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(Math.max(1, o.f0), t0);
+    if (o.f1 != null && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f1), t0 + dur);
+    const g = ctx.createGain();
+    const peak = Math.max(0.0002, o.gain == null ? 0.2 : o.gain);
+    const atk = o.attack == null ? 0.006 : o.attack;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + Math.min(atk, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    let node = osc;
+    if (o.lp) {
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; f.Q.value = o.q || 0.7;
+      osc.connect(f); node = f;
+    }
+    node.connect(g); g.connect(master);
+    osc.start(t0); osc.stop(t0 + dur + 0.04);
+  }
+
+  function noise(o) {
+    if (!ctx || muted) return;
+    const t0 = nw() + (o.t || 0);
+    const dur = o.dur || 0.1;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    src.playbackRate.value = o.rate || 1;
+    const f = ctx.createBiquadFilter();
+    f.type = o.type || 'bandpass';
+    f.frequency.setValueAtTime(o.f0 || 1000, t0);
+    if (o.f1 != null) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t0 + dur);
+    f.Q.value = o.Q == null ? 1 : o.Q;
+    const g = ctx.createGain();
+    const peak = Math.max(0.0002, o.gain == null ? 0.2 : o.gain);
+    const atk = o.attack == null ? 0.003 : o.attack;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + Math.min(atk, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t0, Math.random() * 1.2); src.stop(t0 + dur + 0.04);
+  }
+
+  /* ---------- 공개 사운드 ---------- */
+  function resume() { if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} } }
+  function setMuted(m) {
+    muted = !!m;
+    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.85, nw(), 0.04);
+  }
+  function isMuted() { return muted; }
+  function setPaused(p) {
+    paused = !!p;
+    if (!ctx) return;
+    if (ambientGain) ambientGain.gain.setTargetAtTime(paused ? 0.06 : 0.55, nw(), 0.12);
+    if (paused) setDrone(0);
+  }
+  function setPlaying(p) { playing = !!p; if (!p) setDrone(0); }
+
+  function setDrone(level) {
+    if (!ctx || !droneGain) return;
+    const v = Math.max(0.0001, level * 0.30);
+    droneGain.gain.setTargetAtTime(v, nw(), 0.25);
+  }
+
+  function click() { tone({ type: 'square', f0: 1250, f1: 880, dur: 0.022, gain: 0.10 }); noise({ dur: 0.018, gain: 0.16, f0: 2400, Q: 0.8 }); }
+
+  function footstep(run) {
+    if (!ctx || muted) return;
+    const r = 0.9 + Math.random() * 0.25;
+    noise({ dur: 0.075, gain: run ? 0.26 : 0.11, f0: (run ? 900 : 640) * r, Q: 0.9 });
+    tone({ type: 'sine', f0: 86 * r, f1: 52, dur: 0.065, gain: run ? 0.26 : 0.11 });
+  }
+
+  function heartbeat(strength) {
+    if (!ctx || muted || strength <= 0.03) return;
+    const s = Math.min(1, strength);
+    tone({ type: 'sine', f0: 56, f1: 40, dur: 0.15, gain: 0.55 * s, attack: 0.01 });
+    tone({ type: 'sine', f0: 48, f1: 34, dur: 0.14, gain: 0.4 * s, attack: 0.01, t: 0.17 });
+  }
+
+  function stalkerStep(strength) {
+    if (!ctx || muted) return;
+    const s = Math.min(1, strength);
+    tone({ type: 'sine', f0: 64, f1: 40, dur: 0.11, gain: 0.34 * s });
+    noise({ dur: 0.07, gain: 0.16 * s, f0: 180, Q: 0.6, type: 'lowpass' });
+  }
+
+  function flashlight() {
+    tone({ type: 'square', f0: 1400, f1: 900, dur: 0.02, gain: 0.09 });
+    noise({ dur: 0.016, gain: 0.2, f0: 2600, Q: 0.7, type: 'highpass' });
+  }
+
+  function key() {
+    tone({ type: 'sine', f0: 880, dur: 0.24, gain: 0.16 });
+    tone({ type: 'sine', f0: 1174.7, dur: 0.24, gain: 0.15, t: 0.075 });
+    tone({ type: 'sine', f0: 1568, dur: 0.32, gain: 0.14, t: 0.15 });
+    tone({ type: 'triangle', f0: 2349.3, dur: 0.28, gain: 0.05, t: 0.2 });
+  }
+
+  function battery() {
+    tone({ type: 'triangle', f0: 470, f1: 780, dur: 0.14, gain: 0.16 });
+    tone({ type: 'sine', f0: 950, dur: 0.09, gain: 0.09, t: 0.13 });
+  }
+
+  function locker() {
+    noise({ dur: 0.14, gain: 0.16, f0: 320, Q: 2.4 });
+    tone({ type: 'sawtooth', f0: 215, f1: 118, dur: 0.4, gain: 0.09, lp: 900, q: 3 });
+    noise({ dur: 0.22, gain: 0.07, f0: 780, f1: 520, Q: 4, t: 0.06 });
+  }
+
+  function locked() {
+    tone({ type: 'triangle', f0: 125, f1: 66, dur: 0.17, gain: 0.3 });
+    noise({ dur: 0.09, gain: 0.24, f0: 230, Q: 1.4 });
+    tone({ type: 'triangle', f0: 110, f1: 60, dur: 0.15, gain: 0.2, t: 0.13 });
+    noise({ dur: 0.07, gain: 0.16, f0: 190, Q: 1.2, t: 0.12 });
+  }
+
+  function exitOpen() {
+    tone({ type: 'sawtooth', f0: 190, f1: 82, dur: 0.75, gain: 0.11, lp: 800, q: 3 });
+    noise({ dur: 0.6, gain: 0.13, f0: 520, f1: 260, Q: 2 });
+    tone({ type: 'triangle', f0: 66, f1: 40, dur: 0.5, gain: 0.3, t: 0.55 });
+  }
+
+  function chime() {
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+      tone({ type: 'sine', f0: f, dur: 0.55, gain: 0.15, t: i * 0.11 });
+    });
+    tone({ type: 'triangle', f0: 261.6, dur: 1.3, gain: 0.07, attack: 0.08 });
+    tone({ type: 'triangle', f0: 392, dur: 1.2, gain: 0.05, attack: 0.1, t: 0.05 });
+  }
+
+  function sting() {
+    noise({ dur: 0.45, gain: 0.22, f0: 280, f1: 2600, Q: 1.6, type: 'bandpass' });
+    tone({ type: 'sawtooth', f0: 72, f1: 48, dur: 0.9, gain: 0.32, lp: 420, q: 1.4 });
+    tone({ type: 'sine', f0: 1500, f1: 430, dur: 0.42, gain: 0.09 });
+    tone({ type: 'sine', f0: 46, f1: 34, dur: 0.85, gain: 0.4, attack: 0.02 });
+  }
+
+  function jumpscare() {
+    noise({ dur: 0.7, gain: 0.7, f0: 3400, Q: 0.7, type: 'lowpass', attack: 0.004 });
+    noise({ dur: 0.4, gain: 0.35, f0: 1600, f1: 300, Q: 1.5, type: 'bandpass' });
+    tone({ type: 'sawtooth', f0: 1300, f1: 62, dur: 0.62, gain: 0.42 });
+    tone({ type: 'sawtooth', f0: 1372, f1: 68, dur: 0.62, gain: 0.34 });
+    tone({ type: 'square', f0: 320, f1: 180, dur: 0.35, gain: 0.14 });
+    tone({ type: 'sine', f0: 52, f1: 30, dur: 0.95, gain: 0.75, attack: 0.008 });
+  }
+
+  /* ---------- 먼 곳의 불규칙한 소리 ---------- */
+  function playCreep() {
+    if (!ctx || muted) return;
+    const r = Math.random();
+    if (r < 0.36) {
+      // 멀리서 문 끼익
+      tone({ type: 'sawtooth', f0: 128 + Math.random() * 26, f1: 88, dur: 0.8, gain: 0.045, lp: 520, q: 5, attack: 0.12 });
+      noise({ dur: 0.7, gain: 0.025, f0: 430, Q: 6, attack: 0.15 });
+    } else if (r < 0.7) {
+      // 어딘가의 발소리/노크
+      tone({ type: 'triangle', f0: 96, f1: 58, dur: 0.13, gain: 0.11 });
+      tone({ type: 'triangle', f0: 90, f1: 54, dur: 0.12, gain: 0.07, t: 0.24 });
+    } else {
+      // 속삭이는 듯한 바람
+      noise({ dur: 1.1, gain: 0.045, f0: 1500, f1: 820, Q: 3.2, attack: 0.35 });
+    }
+  }
+
+  function creepLoop() {
+    if (creepTimer) clearTimeout(creepTimer);
+    creepTimer = setTimeout(function () {
+      if (ctx && !muted && !paused && ctx.state === 'running') playCreep();
+      creepLoop();
+    }, 6500 + Math.random() * 11000);
+  }
+
+  return {
+    init: init, resume: resume, setMuted: setMuted, isMuted: isMuted,
+    setPaused: setPaused, setPlaying: setPlaying, setDrone: setDrone,
+    click: click, footstep: footstep, heartbeat: heartbeat, stalkerStep: stalkerStep,
+    flashlight: flashlight, key: key, battery: battery, locker: locker, locked: locked,
+    exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare
+  };
+})();
