@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#05070c">
-<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.1.5)</title>
-<meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 숙제를 두고 온 밤의 학교에서 갇혔다. 괴물은 앞을 못 보고 소리만 듣는다 — 웅크리고, 숨을 참고, 열쇠 3개를 모아 비상구로 탈출하라. Low-spec 시리즈.">
+<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.2.0)</title>
+<meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 숙제를 두고 온 밤의 학교에서 갇혔다. 괴물은 앞을 못 보고 소리만 듣는다 — 웅크리고, 숨을 참고, 열쇠 3개를 모아 중앙 정문으로 탈출하라. Low-spec 시리즈.">
 <meta name="keywords" content="저사양 호러, Low-spec horror, 공포 게임, 3D 웹 게임, Three.js, 학교 탈출, 모바일 공포게임, 손전등">
 <meta property="og:title" content="저사양 호러 — 밤의 학교 복도 탈출">
 <meta property="og:description" content="손전등과 배터리, 열쇠 3개, 사물함 숨기, 그리고 어둠 속의 무언가. Three.js WebGL 1인칭 공포 게임.">
@@ -13,10 +13,10 @@
 <meta property="og:url" content="https://phy533.github.io/Low-spec-horror/">
 <link rel="canonical" href="https://phy533.github.io/Low-spec-horror/">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA2NCA2NCc+PHJlY3Qgd2lkdGg9JzY0JyBoZWlnaHQ9JzY0JyByeD0nMTInIGZpbGw9JyMwNTA3MGQnLz48cG9seWdvbiBwb2ludHM9JzEwLDQ2IDU4LDE0IDYwLDI0IDI2LDU2JyBmaWxsPScjZmZkZWEwJyBvcGFjaXR5PScuNyIvPjxjaXJjbGUgY3g9JzM4JyBjeT0nMjgnIHI9JzEyJyBmaWxsPScjMDYwNzBiJy8+PGNpcmNsZSBjeD0nMzQnIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PGNpcmNsZSBjeD0nNDInIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PC9zdmc+">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=7">
-<link rel="apple-touch-icon" href="icon-192.png?v=7">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=8">
+<link rel="apple-touch-icon" href="icon-192.png?v=8">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
 <div id="app">
@@ -104,9 +104,9 @@
   <!-- ======= 타이틀 화면 ======= -->
   <div id="titleScreen" class="screen">
     <div class="title-wrap">
-      <div class="title-badge">ALPHA v1.1.5</div>
+      <div class="title-badge">ALPHA v1.2.0</div>
       <h1 class="title-name">저사양 호러</h1>
-      <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 비상구로 탈출하라<small>괴물은 앞을 못 본다 · 소리만 듣는다</small></p>
+      <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 중앙 정문으로 탈출하라<small>괴물은 앞을 못 본다 · 소리만 듣는다</small></p>
       <div class="title-btns">
         <button id="btnStart" class="btn primary" type="button">게임 시작</button>
         <button id="btnTitleSettings" class="btn" type="button">설정</button>
@@ -174,6 +174,19 @@
     <div class="panel">
       <div class="panel-head"><span>업데이트 로그</span><button class="xbtn" id="btnLogClose" type="button" aria-label="닫기">✕</button></div>
       <div class="panel-body log-list">
+        <div class="log-item">
+          <div class="log-ver">ALPHA v1.2.0 <span class="log-date">2026-12-25</span></div>
+          <ul>
+            <li>운동장 대확장 — 교문과 정문 사이 거리를 26m → 약 62m로 늘려 비 오는 밤 운동장을 가로지르는 긴장감을 살렸습니다. 트랙 라인(5레인)·축구 골대 2개·농구 코트 2개(농구대 4개)·관중석 2개·진입로 가로등을 추가(모두 InstancedMesh로 드로우콜 최소화)</li>
+            <li>빗물 웅덩이 — 운동장 곳곳에 반사되는 웅덩이 28곳. 밟거나 달리면 물보라 파티클 버스트 + 절차 합성 첨벙 소리, 공포 구간 야외에선 작은 소음 이벤트(물 첨벙) 발생</li>
+            <li>정중앙 현관(정문) + 좌우 대칭 1층 구조 — 현관을 건물 정중앙(x 33)으로 옮기고 들어가면 중앙 로비에서 왼쪽·오른쪽 복도로 갈라집니다. 좌우 교실 2-1~2-4·2-5·2-6·급식실·과학실, 로비 사물함, 좌우 대칭 계단 2개(텅 빈 2층), 숨는 사물함 8곳+캐비닛 10곳, 남쪽 벽 실제 3D 창문으로 확장 운동장이 보입니다</li>
+            <li>탈출구 변경 — 별도 비상구를 없애고 중앙 정문 하나로 통일. 아저씨가 낚아채이면 그 정문 두 짝이 3D로 쾅 닫히며 금속성 잠금 소리와 함께 잠기고, 열쇠 3개를 모아야 같은 정문이 열리며 탈출합니다</li>
+            <li>경비 아저씨 — 불 켜진 복도를 순찰하다가 학교 안 학생의 "발소리"를 듣고 다가와 묻습니다. 학생 대답 "숙제 챙기러 왔어요." 후 서쪽 끝 복도로 동행. 기본 순찰·대화·동행 중 손전등이 앞·약간 아래(복도 바닥)를 비추도록 각도 수정(기존 위를 향하던 버그), 정전 순간에는 놀라며 "어…? 뭐야, 불이 왜 갑자기…" 후 손전등을 천장으로 들어 올려 살피고 그 직후 괴물의 갈고리 팔이 뻗어 나옵니다</li>
+            <li>새 음성 — 아저씨 비명(guard_scream.mp3, 2.35초)과 괴물 낚아채기 포효(monster_grab_roar.mp3, 2.45초) 추가 + 정문 쾅·철컥 사운드, 웅덩이 첨벙 사운드</li>
+            <li>학교 재진입 버그 수정 — 건물에 들어갔다 다시 밖으로 나올 때 외벽 1~4층과 창문 줄이 회색으로 굳거나 빗소리가 먹먹한 채 남지 않도록 실내/실외 판정을 실제 위치 기준 양방향으로 변경</li>
+            <li>상호작용 전면 점검 — 우선순위(떨어진 손전등 &gt; 열쇠 &gt; 배터리 &gt; 쪽지 &gt; 숨을 곳 &gt; 교실 문·계단 &gt; 정문)를 통일하고 손전등 줍기가 "정문 확인"으로 뜨던 버그 수정. 바닥 단서 쪽지 3장 추가, 교실 문 여닫기, 계단 오르기/내리기 상호작용 추가</li>
+          </ul>
+        </div>
         <div class="log-item">
           <div class="log-ver">ALPHA v1.1.5 <span class="log-date">2026-12-24</span></div>
           <ul>
@@ -281,8 +294,8 @@
   <div id="clearScreen" class="screen result hidden">
     <div class="result-wrap">
       <div class="result-tag green">탈출 성공</div>
-      <h2 class="result-title">비상구로 탈출했다</h2>
-      <p class="result-sub">비상구 철문이 등 뒤에서 닫혔다.</p>
+      <h2 class="result-title">정문으로 탈출했다</h2>
+      <p class="result-sub">무거운 정문이 등 뒤에서 닫혔다.</p>
       <p class="clear-epilogue" id="clearEpilogue">숙제는 무사히 가방 안에 있다. 뒤돌아보니 어두운 1층 창문 너머로, 긴 꼬리 그림자 하나가 천천히 사라졌다.</p>
       <div class="result-stats" id="clearStats"></div>
       <div class="result-btns">
@@ -343,8 +356,8 @@ window.__LSH_LIBS__ = [
   ] }
 ];
 </script>
-<script src="js/audio.js?v=7"></script>
-<script src="js/game.js?v=7" onerror="window.__lshScriptError=true"></script>
+<script src="js/audio.js?v=8"></script>
+<script src="js/game.js?v=8" onerror="window.__lshScriptError=true"></script>
 <script>
 (function () {
   var boot = document.getElementById('boot');

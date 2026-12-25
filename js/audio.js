@@ -1,5 +1,5 @@
 /* =====================================================
-   저사양 호러 — Web Audio 프로시저럴 사운드 + 전용 점프스케어 MP3
+   저사양 호러 — Web Audio 프로시저럴 사운드 + 전용 MP3 (점프스케어·빗소리·경비 비명·괴물 포효)
    ===================================================== */
 window.LSHAudio = (function () {
   let ctx = null, master = null, comp = null;
@@ -14,6 +14,13 @@ window.LSHAudio = (function () {
   let jumpBuf = null, jumpLoading = false, jumpFailed = false, jumpLastUsedMp3 = null, jumpPlays = 0;
   const JUMP_URL = 'assets/monster_jumpscare.mp3';
   const JUMP_FALLBACK_DUR = 2.6;   // MP3 미로드·음소거·디코딩 전 폴백 — 비명 길이(2.60초)와 동일
+  /* v1.2.0: 경비 아저씨 비명(2.35초) · 괴물 낚아채기 포효(2.45초) MP3 */
+  let guardBuf = null, guardLoading = false, guardFailed = false, guardPlays = 0, guardLastMp3 = null;
+  let roarBuf = null, roarLoading = false, roarFailed = false, roarPlays = 0, roarLastMp3 = null;
+  const GUARD_URL = 'assets/guard_scream.mp3';
+  const ROAR_URL = 'assets/monster_grab_roar.mp3';
+  const GUARD_FALLBACK_DUR = 1.55, ROAR_FALLBACK_DUR = 1.45;
+  let slamPlays = 0, splashPlays = 0;
 
   function init() {
     if (ctx) return ctx;
@@ -37,7 +44,101 @@ window.LSHAudio = (function () {
     creepLoop();
     preloadJumpscare();
     preloadRain();
+    preloadGuard();
+    preloadRoar();
     return ctx;
+  }
+
+  /* ---------- v1.2.0: 공용 MP3 클립 프리로드(디코딩) ---------- */
+  function preloadBuf(url, setBuf, setLoad, setFail) {
+    setLoad(true);
+    try {
+      fetch(url).then(function (res) {
+        if (!res || !res.ok) throw new Error('clip fetch ' + (res && res.status) + ' ' + url);
+        return res.arrayBuffer();
+      }).then(function (ab) {
+        return new Promise(function (resolve, reject) {
+          let settled = false;
+          const ok = function (b) { if (!settled) { settled = true; setBuf(b); } resolve(b); };
+          const bad = function (e) { if (!settled) { settled = true; setFail(true); reject(e); } };
+          let ret;
+          try { ret = ctx.decodeAudioData(ab.slice(0), ok, bad); } catch (e) { bad(e); return; }
+          if (ret && typeof ret.then === 'function') ret.then(ok, bad);
+        });
+      }).catch(function () { setFail(true); }).then(function () { setLoad(false); });
+    } catch (e) { setLoad(false); setFail(true); }
+  }
+  function preloadGuard() {
+    if (!ctx || guardBuf || guardLoading) return;
+    preloadBuf(GUARD_URL, function (b) { guardBuf = b; }, function (v) { guardLoading = v; }, function (v) { guardFailed = v; });
+  }
+  function preloadRoar() {
+    if (!ctx || roarBuf || roarLoading) return;
+    preloadBuf(ROAR_URL, function (b) { roarBuf = b; }, function (v) { roarLoading = v; }, function (v) { roarFailed = v; });
+  }
+  function clipInfo(buf, loading, failed, plays, lastMp3, url, fallbackDur) {
+    return {
+      ready: !!buf, loading: loading, failed: failed, plays: plays, lastUsedMp3: lastMp3, src: url,
+      duration: (buf && isFinite(buf.duration) && buf.duration > 0) ? +buf.duration.toFixed(2) : fallbackDur
+    };
+  }
+  function guardScreamInfo() { return clipInfo(guardBuf, guardLoading, guardFailed, guardPlays, guardLastMp3, GUARD_URL, GUARD_FALLBACK_DUR); }
+  function roarInfo() { return clipInfo(roarBuf, roarLoading, roarFailed, roarPlays, roarLastMp3, ROAR_URL, ROAR_FALLBACK_DUR); }
+  function slamInfo() { return { plays: slamPlays }; }
+  function splashInfo() { return { plays: splashPlays }; }
+  function playClip(buf, gain) {
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = gain;
+    src.connect(g); g.connect(master); src.start(0);
+  }
+  /* 경비 아저씨 비명 MP3 — 미로드·음소거·디코딩 전엔 프로시저럴 폴백 */
+  function guardScream() {
+    const dur = (guardBuf && isFinite(guardBuf.duration) && guardBuf.duration > 0) ? guardBuf.duration : GUARD_FALLBACK_DUR;
+    if (!ctx || muted) return dur;
+    if (guardBuf) {
+      try { playClip(guardBuf, 1.15); guardLastMp3 = true; guardPlays++; return dur; } catch (e) {}
+    }
+    guardLastMp3 = false;
+    scream(); drag();
+    return dur;
+  }
+  /* 괴물 낚아채기 포효 MP3 — 갈고리 팔이 뻗어 나올 때 */
+  function grabRoar() {
+    const dur = (roarBuf && isFinite(roarBuf.duration) && roarBuf.duration > 0) ? roarBuf.duration : ROAR_FALLBACK_DUR;
+    if (!ctx || muted) return dur;
+    if (roarBuf) {
+      try { playClip(roarBuf, 1.2); roarLastMp3 = true; roarPlays++; return dur; } catch (e) {}
+    }
+    roarLastMp3 = false;
+    noise({ dur: 0.8, gain: 0.55, f0: 260, f1: 90, Q: 0.8, type: 'lowpass', attack: 0.02 });
+    tone({ type: 'sawtooth', f0: 120, f1: 42, dur: 1.0, gain: 0.42, lp: 520, q: 2 });
+    noise({ dur: 0.5, gain: 0.2, f0: 1500, f1: 420, Q: 1.4, type: 'bandpass', t: 0.05 });
+    return dur;
+  }
+  /* v1.2.0: 중앙 정문 철문 쾅 닫힘 + 철컥 잠김 (금속성) */
+  function doorSlam() {
+    slamPlays++;
+    if (!ctx || muted) return;
+    noise({ dur: 0.26, gain: 0.8, f0: 240, f1: 60, Q: 0.7, type: 'lowpass', attack: 0.002 });
+    noise({ dur: 0.14, gain: 0.5, f0: 2400, f1: 900, Q: 1.1, type: 'bandpass', attack: 0.002 });
+    tone({ type: 'square', f0: 170, f1: 36, dur: 0.45, gain: 0.5 });
+    tone({ type: 'triangle', f0: 92, f1: 40, dur: 0.75, gain: 0.52, t: 0.02 });
+    tone({ type: 'sine', f0: 58, f1: 30, dur: 0.85, gain: 0.5, t: 0.06 });
+    noise({ dur: 0.09, gain: 0.24, f0: 3200, Q: 2.4, t: 0.2 });
+    tone({ type: 'square', f0: 1450, f1: 880, dur: 0.035, gain: 0.12, t: 0.21 });
+    noise({ dur: 0.12, gain: 0.18, f0: 1800, Q: 1.6, t: 0.34 });
+  }
+  /* v1.2.0: 운동장 웅덩이 첨벙 — 절차 합성 (걷기 0.62배 / 달리기 1.0배) */
+  function splash(run) {
+    splashPlays++;
+    if (!ctx || muted) return;
+    const s = run ? 1.0 : 0.62;
+    noise({ dur: 0.2, gain: 0.3 * s, f0: 760, f1: 2800, Q: 0.85, type: 'bandpass', attack: 0.004 });
+    noise({ dur: 0.34, gain: 0.14 * s, f0: 2200, f1: 520, Q: 1.1, type: 'bandpass', t: 0.02 });
+    noise({ dur: 0.4, gain: 0.12 * s, f0: 520, f1: 150, Q: 0.8, type: 'lowpass', t: 0.03 });
+    tone({ type: 'sine', f0: 420 + Math.random() * 120, f1: 980, dur: 0.07, gain: 0.07 * s, t: 0.02 });
+    tone({ type: 'sine', f0: 560 + Math.random() * 160, f1: 1250, dur: 0.06, gain: 0.055 * s, t: 0.1 });
+    tone({ type: 'sine', f0: 500 + Math.random() * 140, f1: 1100, dur: 0.05, gain: 0.045 * s, t: 0.17 });
   }
 
   /* ---------- 전용 괴물 점프스케어 비명 MP3 프리로드(디코딩) ---------- */
@@ -457,6 +558,9 @@ window.LSHAudio = (function () {
     exitOpen: exitOpen, chime: chime, sting: sting, jumpscare: jumpscare,
     preloadJumpscare: preloadJumpscare, jumpscareInfo: jumpscareInfo, jumpDuration: jumpDuration,
     preloadRain: preloadRain, rainInfo: rainInfo,
-    setRain: setRain, thunder: thunder, breaker: breaker, scream: scream, drag: drag
+    setRain: setRain, thunder: thunder, breaker: breaker, scream: scream, drag: drag,
+    preloadGuard: preloadGuard, preloadRoar: preloadRoar, guardScream: guardScream, grabRoar: grabRoar,
+    guardScreamInfo: guardScreamInfo, roarInfo: roarInfo, doorSlam: doorSlam, splash: splash,
+    slamInfo: slamInfo, splashInfo: splashInfo
   };
 })();
