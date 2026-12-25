@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#05070c">
-<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.2.0)</title>
+<title>저사양 호러 — 밤의 학교 복도 탈출 (ALPHA v1.2.1)</title>
 <meta name="description" content="저사양 호러 by Pickle — 폰 크롬에서 바로 즐기는 Three.js WebGL 1인칭 공포 게임. 숙제를 두고 온 밤의 학교에서 갇혔다. 괴물은 앞을 못 보고 소리만 듣는다 — 웅크리고, 숨을 참고, 열쇠 3개를 모아 중앙 정문으로 탈출하라. Low-spec 시리즈.">
 <meta name="keywords" content="저사양 호러, Low-spec horror, 공포 게임, 3D 웹 게임, Three.js, 학교 탈출, 모바일 공포게임, 손전등">
 <meta property="og:title" content="저사양 호러 — 밤의 학교 복도 탈출">
@@ -13,10 +13,10 @@
 <meta property="og:url" content="https://phy533.github.io/Low-spec-horror/">
 <link rel="canonical" href="https://phy533.github.io/Low-spec-horror/">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA2NCA2NCc+PHJlY3Qgd2lkdGg9JzY0JyBoZWlnaHQ9JzY0JyByeD0nMTInIGZpbGw9JyMwNTA3MGQnLz48cG9seWdvbiBwb2ludHM9JzEwLDQ2IDU4LDE0IDYwLDI0IDI2LDU2JyBmaWxsPScjZmZkZWEwJyBvcGFjaXR5PScuNyIvPjxjaXJjbGUgY3g9JzM4JyBjeT0nMjgnIHI9JzEyJyBmaWxsPScjMDYwNzBiJy8+PGNpcmNsZSBjeD0nMzQnIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PGNpcmNsZSBjeD0nNDInIGN5PScyNicgcj0nMy4yJyBmaWxsPScjZmYzYjJjJy8+PC9zdmc+">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=8">
-<link rel="apple-touch-icon" href="icon-192.png?v=8">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=9">
+<link rel="apple-touch-icon" href="icon-192.png?v=9">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=8">
+<link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -104,7 +104,7 @@
   <!-- ======= 타이틀 화면 ======= -->
   <div id="titleScreen" class="screen">
     <div class="title-wrap">
-      <div class="title-badge">ALPHA v1.2.0</div>
+      <div class="title-badge">ALPHA v1.2.1</div>
       <h1 class="title-name">저사양 호러</h1>
       <p class="title-sub">밤의 학교 — 열쇠 3개를 찾아 중앙 정문으로 탈출하라<small>괴물은 앞을 못 본다 · 소리만 듣는다</small></p>
       <div class="title-btns">
@@ -174,6 +174,15 @@
     <div class="panel">
       <div class="panel-head"><span>업데이트 로그</span><button class="xbtn" id="btnLogClose" type="button" aria-label="닫기">✕</button></div>
       <div class="panel-body log-list">
+        <div class="log-item">
+          <div class="log-ver">ALPHA v1.2.1 <span class="log-date">2026-12-25</span></div>
+          <ul>
+            <li>밖에서 학교 안이 보입니다 — 운동장·정문 밖에서 중앙 정문과 1층 창문 너머로 불 켜진 로비·복도(사물함·게시판·교실 문·천장 형광등·교실 책상·급식실 테이블)가 그대로 보입니다. 실외에선 경량 1층 내부 뷰(1층 메시 복제본)만 켜서 드로우콜·라이트를 아끼고, 공포 구간(정전)엔 어둑한 실루엣만 남습니다</li>
+            <li>외부 창문 현실화 — 1~4층 모든 외벽 창문을 벽을 실제로 뚫은 개구부 + 안쪽으로 들어간 어두운 알루미늄 창틀·미서기 창살(세로 중간살 + 위 트랜섬 + 가운데 겹침살)·돌 창턱으로 새로 만들었습니다. 2~4층은 비 오는 밤 유리 반사·빗방울과 함께 빈 교실·블라인드·커튼·책상 실루엣·희미한 불빛 5종 변형으로 창마다 다르게 보이고, 1층 실제 창문은 반투명 반사 유리에 뒤로 진짜 실내가 비쳐 보입니다</li>
+            <li>성능 — 천장 형광등 10개를 InstancedMesh 1드로우콜로 합치고, 외벽 창문은 창틀·창살 1 + 창턱 1 + 2~4층 유리 5 + 1층 반사 유리 1 + 벽 1드로우콜로 정리했습니다</li>
+            <li>학교 재진입 버그 수정 유지 — 들어갔다 다시 나와도 1~4층 외벽·창문이 그대로이고 빗소리도 야외 주파수로 돌아옵니다</li>
+          </ul>
+        </div>
         <div class="log-item">
           <div class="log-ver">ALPHA v1.2.0 <span class="log-date">2026-12-25</span></div>
           <ul>
@@ -356,8 +365,8 @@ window.__LSH_LIBS__ = [
   ] }
 ];
 </script>
-<script src="js/audio.js?v=8"></script>
-<script src="js/game.js?v=8" onerror="window.__lshScriptError=true"></script>
+<script src="js/audio.js?v=9"></script>
+<script src="js/game.js?v=9" onerror="window.__lshScriptError=true"></script>
 <script>
 (function () {
   var boot = document.getElementById('boot');

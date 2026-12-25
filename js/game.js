@@ -41,7 +41,7 @@ const STAM_MAX = 100, STAM_DRAIN = 16, STAM_REGEN = 13;
 const BATTERY_MAX = 100, BATTERY_DRAIN = 1.15, BATTERY_GAIN = 38;
 const STALK_R = 0.33, STALK_PATROL = 1.28, STALK_SEARCH = 1.95, STALK_CHASE = 3.55;
 const GS = 0.5, GW = Math.round(W / GS), GH = Math.round(D / GS);
-const VERSION = 'ALPHA v1.2.0';
+const VERSION = 'ALPHA v1.2.1';
 const CUT_ARM_L = 2.05;      // 어둠에서 뻗어 나오는 괴물 팔: 어깨 → 손목 길이
 const CUT_VOID_D = 3.7;      // 경비 아저씨가 서 있는 곳에서 바라보는 앞쪽 어둠 장막까지 거리
 const CUT_REACH_T0 = 0.10;   // 팔이 어둠에서 뻗기 시작하는 시점
@@ -133,6 +133,14 @@ const look = { id: null, x: 0, y: 0 };
 let renderer, scene, cam;
 let yardGroup = null, indoorGroup = null;      // v1.1.3: 야외/실내 구역 컬링용 그룹
 let yardFacadeGroup = null;                    // v1.1.5: 야외 2~4층 외벽 장식(실내에선 안 보이므로 실내에서 끔)
+let extInteriorGroup = null;                   // v1.2.1: 실외에서 정문·1층 창문 너머로 보이는 경량 1층 내부 뷰(로비·복도·교실)
+let extDetailGroup = null;                     // v1.2.1: 그중 가구·문·게시판 세부(가까울 때만 — 먼 교문에선 드로우콜 절감)
+let extLobbyLight = null, extCorridorLight = null;   // v1.2.1: 실외 1층 내부 뷰 조명(불 켜진 구간 + 가까울 때만)
+let lampStripIM = null;                        // v1.2.1: 천장 형광등 10개 → InstancedMesh 1드로우콜(실내·실외 공용)
+const extMirror = [];                          // v1.2.1: 실외 1층 내부 뷰로 복제할 1층 기본 메시(바닥·천장·벽·사물함·유도등)
+const extMirrorDetail = [];                    // v1.2.1: 실외 1층 내부 뷰 세부 메시(책상·급식실·벤치·게시판·문)
+let facadeGlassTex = [], glassSheenTex = null; // v1.2.1: 외벽 유리 텍스처(2~4층 변형 5종 + 1층 반사 시트)
+let facadeWinStats = null;                     // v1.2.1: 외벽 창문 구성 통계(검증용)
 let lampLights = [], floor2Lights = [], yardLampLight = null;   // 구간별로 켜고 끄는 동적 라이트
 let perfFrameEma = 0;                          // 최근 프레임 간격 EMA(ms)
 let hemi, dirLight, torch, torchTarget, spill, exitLight;
@@ -150,7 +158,7 @@ let hideInterior = null, hideInteriorLight = null;
 let rainLines = null, rainVel = null, rainPairs = -1, entranceDoorL = null, entranceDoorR = null, entranceLight = null, entranceCol = null;
 let doorLeafIM = null, doorHandleIM = null;                   // v1.2.0: 여닫는 교실 문 (InstancedMesh 인스턴스 회전)
 let puddleMesh = null, puddles = [], splashPool = [];         // v1.2.0: 운동장 웅덩이 · 첨벙 파티클 풀
-let _dQ = null, _dE = null, _dV = null, _dS = null, _dM = null, _dP = null;
+let _dQ = null, _dE = null, _dV = null, _dS = null, _dM = null, _dP = null, _lampC = null;
 let guardRoot = null, guardHead = null, guardArmL = null, guardArmR = null, guardLegL = null, guardLegR = null, guardBeam = null, guardTorch = null;
 let cutArmRoot = null, cutClawWrap = null, cutClawInner = null, cutClaw = null, cutVoid = null, cutGlow = null;
 let dropTorch = null, dropTorchLight = null, dropTorchHalo = null;
@@ -441,6 +449,177 @@ function buildTextures() {
     g.fillStyle = 'rgba(20,26,34,0.35)';
     for (let i = 0; i < 26; i++) g.fillRect(4 + Math.random() * 118, 4 + Math.random() * 118, 2 + Math.random() * 10, 1 + Math.random() * 2);
   }, 3, 40);
+  buildFacadeGlassTextures();   // v1.2.1: 외벽 창문 유리 텍스처
+}
+
+/* =====================================================
+   v1.2.1: 비 오는 밤 외벽 창문 유리 — 2~4층 빈 교실 실루엣 5종 변형 + 1층 반투명 반사 시트
+   ===================================================== */
+function buildFacadeGlassTextures() {
+  const GW = 512, GH = 208;
+  function seeded(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
+  // 공통: 유리에 비친 밤하늘 그라데이션 + 대각선 반사 띠 + 빗방울·흘려 내린 자국
+  function glassSheen(g, w, h, rnd, strength) {
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.55);
+    sky.addColorStop(0, 'rgba(150,182,238,' + (0.20 * strength) + ')');
+    sky.addColorStop(0.5, 'rgba(110,140,200,' + (0.07 * strength) + ')');
+    sky.addColorStop(1, 'rgba(80,110,170,0)');
+    g.fillStyle = sky; g.fillRect(0, 0, w, h * 0.55);
+    for (let k = 0; k < 2; k++) {
+      const x0 = w * (0.08 + k * 0.34 + rnd() * 0.08), bw = w * (0.07 + rnd() * 0.05);
+      const gr = g.createLinearGradient(x0, 0, x0 + bw + 60, 0);
+      gr.addColorStop(0, 'rgba(190,214,255,0)');
+      gr.addColorStop(0.5, 'rgba(190,214,255,' + (0.11 * strength) + ')');
+      gr.addColorStop(1, 'rgba(190,214,255,0)');
+      g.save(); g.transform(1, 0, -0.42, 1, 60, 0); g.fillStyle = gr; g.fillRect(x0, 0, bw * 2.2, h); g.restore();
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * w, y = rnd() * h * 0.92, r = 1.2 + rnd() * 1.9;
+      g.fillStyle = 'rgba(205,226,255,' + (0.30 + rnd() * 0.3) + ')';
+      g.beginPath(); g.ellipse(x, y, r * 0.8, r * 1.25, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,' + (0.45 + rnd() * 0.3) + ')';
+      g.beginPath(); g.arc(x - r * 0.25, y - r * 0.4, r * 0.32, 0, Math.PI * 2); g.fill();
+      if (rnd() < 0.42) {
+        const len = 14 + rnd() * 58;
+        g.strokeStyle = 'rgba(190,216,255,' + (0.12 + rnd() * 0.14) + ')'; g.lineWidth = 1.1;
+        g.beginPath(); g.moveTo(x, y + r); g.quadraticCurveTo(x + (rnd() - 0.5) * 5, y + r + len * 0.5, x + (rnd() - 0.5) * 4, y + r + len); g.stroke();
+      }
+    }
+    const wet = g.createLinearGradient(0, h * 0.72, 0, h);
+    wet.addColorStop(0, 'rgba(120,150,200,0)'); wet.addColorStop(1, 'rgba(120,150,200,' + (0.09 * strength) + ')');
+    g.fillStyle = wet; g.fillRect(0, h * 0.72, w, h * 0.28);
+  }
+  // 빈 교실 책상·의자 실루엣
+  function desks(g, w, h, rnd, baseY, rows, color) {
+    for (let r = 0; r < rows; r++) {
+      const y = baseY - r * (h * 0.075), sc = 1 - r * 0.16;
+      const dw = 44 * sc, dh = 13 * sc;
+      const n = Math.ceil(w / (dw * 1.55));
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5) * (w / n) + (rnd() - 0.5) * 8;
+        g.fillStyle = color;
+        g.fillRect(x - dw / 2, y - dh, dw, dh * 0.36);
+        g.fillRect(x - dw * 0.42, y - dh + dh * 0.36, 3 * sc, dh * 0.9);
+        g.fillRect(x + dw * 0.42 - 3 * sc, y - dh + dh * 0.36, 3 * sc, dh * 0.9);
+        g.fillRect(x - dw * 0.30, y - dh * 0.18, dw * 0.60, dh * 0.34);
+        g.fillStyle = 'rgba(150,180,230,0.16)';
+        g.fillRect(x - dw / 2, y - dh, dw, 1.4);
+      }
+    }
+  }
+  const variants = [];
+  // 0) 달빛 든 빈 교실 — 달빛이 교실 바닥에 사선으로 드리우고 책상 줄이 어렴풋이
+  variants.push(function (g, w, h) {
+    const rnd = seeded(1013);
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#12203c'); bg.addColorStop(0.55, '#0c1628'); bg.addColorStop(1, '#060b16');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.save(); g.globalAlpha = 0.16; g.fillStyle = '#9fc0f2';
+    g.beginPath(); g.moveTo(w * 0.10, h); g.lineTo(w * 0.30, h); g.lineTo(w * 0.62, h * 0.56); g.lineTo(w * 0.44, h * 0.56); g.closePath(); g.fill(); g.restore();
+    g.fillStyle = 'rgba(8,14,26,0.85)'; g.fillRect(w * 0.40, h * 0.30, w * 0.26, h * 0.16);
+    g.strokeStyle = 'rgba(90,120,165,0.22)'; g.lineWidth = 2; g.strokeRect(w * 0.40, h * 0.30, w * 0.26, h * 0.16);
+    desks(g, w, h, rnd, h * 0.93, 3, '#04070f');
+    glassSheen(g, w, h, rnd, 1.0);
+  });
+  // 1) 블라인드 반쯤 내린 창
+  variants.push(function (g, w, h) {
+    const rnd = seeded(2027);
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#16243f'); bg.addColorStop(1, '#070b15');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    desks(g, w, h, rnd, h * 0.96, 2, '#03060c');
+    const slatH = 9, bottom = h * 0.64;
+    for (let y = 2; y < bottom; y += slatH) {
+      const off = (y * 0.13) % 2;
+      g.fillStyle = 'rgba(150,175,208,0.30)';
+      g.fillRect(0, y + off, w, slatH * 0.56);
+      g.fillStyle = 'rgba(4,7,14,0.72)';
+      g.fillRect(0, y + off + slatH * 0.56, w, slatH * 0.44);
+    }
+    g.fillStyle = '#1a2432'; g.fillRect(0, bottom - 3, w, 5);
+    g.fillStyle = 'rgba(120,140,170,0.55)'; g.fillRect(0, bottom - 3, w, 1.4);
+    g.strokeStyle = 'rgba(180,200,228,0.25)'; g.lineWidth = 1.2;
+    for (let c = 1; c < 4; c++) { g.beginPath(); g.moveTo(w * c / 4, 0); g.lineTo(w * c / 4, bottom - 2); g.stroke(); }
+    glassSheen(g, w, h, rnd, 0.8);
+  });
+  // 2) 커튼을 양옆으로 걷어 둔 창
+  variants.push(function (g, w, h) {
+    const rnd = seeded(3049);
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#101d36'); bg.addColorStop(1, '#070c17');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(5,9,17,0.72)'; g.fillRect(w * 0.20, h * 0.10, w * 0.60, h * 0.80);
+    desks(g, w, h, rnd, h * 0.94, 2, '#02050b');
+    for (let side = 0; side < 2; side++) {
+      const cw = w * 0.245, x0 = side === 0 ? 0 : w - cw;
+      for (let i = 0; i < 7; i++) {
+        const fx = x0 + (cw * i) / 7;
+        const fold = g.createLinearGradient(fx, 0, fx + cw / 7, 0);
+        fold.addColorStop(0, 'rgba(96,116,150,0.56)'); fold.addColorStop(0.5, 'rgba(32,44,68,0.72)'); fold.addColorStop(1, 'rgba(120,140,172,0.50)');
+        g.fillStyle = fold; g.fillRect(fx, 0, cw / 7 + 1, h);
+      }
+      g.fillStyle = 'rgba(150,170,205,0.5)'; g.fillRect(x0, 0, cw, 4);
+    }
+    g.strokeStyle = 'rgba(160,180,210,0.35)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, 5); g.lineTo(w, 5); g.stroke();
+    glassSheen(g, w, h, rnd, 0.9);
+  });
+  // 3) 빈 교실 실루엣 — 책상·교탁·벽시계·칠판이 어렴풋한 창
+  variants.push(function (g, w, h) {
+    const rnd = seeded(4073);
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#0d1830'); bg.addColorStop(1, '#050911');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(26,42,70,0.55)'; g.fillRect(0, h * 0.16, w, h * 0.42);
+    g.fillStyle = 'rgba(120,150,200,0.28)'; g.fillRect(w * 0.10, h * 0.26, w * 0.13, h * 0.22); g.fillRect(w * 0.78, h * 0.26, w * 0.13, h * 0.22);
+    g.fillStyle = 'rgba(7,11,20,0.9)'; g.fillRect(w * 0.36, h * 0.27, w * 0.28, h * 0.15);
+    g.strokeStyle = 'rgba(80,105,148,0.30)'; g.lineWidth = 2; g.strokeRect(w * 0.36, h * 0.27, w * 0.28, h * 0.15);
+    g.fillStyle = 'rgba(170,190,220,0.5)'; g.beginPath(); g.arc(w * 0.69, h * 0.24, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#0b111c'; g.beginPath(); g.arc(w * 0.69, h * 0.24, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(190,210,235,0.65)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(w * 0.69, h * 0.24); g.lineTo(w * 0.69, h * 0.24 - 5); g.moveTo(w * 0.69, h * 0.24); g.lineTo(w * 0.69 + 4, h * 0.24 + 1); g.stroke();
+    g.fillStyle = 'rgba(26,34,50,0.95)'; g.fillRect(w * 0.44, h * 0.56, w * 0.12, h * 0.13);
+    desks(g, w, h, rnd, h * 0.95, 3, '#03060d');
+    g.fillStyle = 'rgba(40,52,74,0.8)'; g.fillRect(w * 0.40, h * 0.035, w * 0.20, h * 0.035);
+    glassSheen(g, w, h, rnd, 1.0);
+  });
+  // 4) 희미한 불빛 — 안쪽 보안등 한 줄기만 켜진 듯 아주 약한 따뜻한 빛
+  variants.push(function (g, w, h) {
+    const rnd = seeded(5099);
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#161a24'); bg.addColorStop(1, '#07080e');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    const gl = g.createRadialGradient(w * 0.5, h * 0.26, 4, w * 0.5, h * 0.3, w * 0.42);
+    gl.addColorStop(0, 'rgba(238,206,130,0.50)'); gl.addColorStop(0.35, 'rgba(180,148,84,0.22)'); gl.addColorStop(1, 'rgba(120,96,50,0)');
+    g.fillStyle = gl; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,236,180,0.85)'; g.fillRect(w * 0.42, h * 0.13, w * 0.16, h * 0.035);
+    desks(g, w, h, rnd, h * 0.94, 3, 'rgba(10,10,14,0.92)');
+    glassSheen(g, w, h, rnd, 0.7);
+  });
+  facadeGlassTex = variants.map(function (draw) { return makeTex(GW, GH, function (g, w, h) { draw(g, w, h); }); });
+  // 1층 실제 창문용 반투명 반사 시트(배경 투명 — 뒤의 진짜 실내가 비쳐 보이며 유리 반사·빗방울만 얹는다)
+  glassSheenTex = makeTex(GW, GH, function (g, w, h) {
+    g.clearRect(0, 0, w, h);
+    const rnd = seeded(6131);
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.6);
+    sky.addColorStop(0, 'rgba(166,198,244,0.30)'); sky.addColorStop(0.45, 'rgba(120,152,206,0.12)'); sky.addColorStop(1, 'rgba(90,120,180,0)');
+    g.fillStyle = sky; g.fillRect(0, 0, w, h * 0.6);
+    for (let k = 0; k < 2; k++) {
+      const x0 = w * (0.06 + k * 0.36 + rnd() * 0.08), bw = w * (0.09 + rnd() * 0.06);
+      const gr = g.createLinearGradient(x0, 0, x0 + bw * 2.4 + 80, 0);
+      gr.addColorStop(0, 'rgba(205,226,255,0)'); gr.addColorStop(0.5, 'rgba(205,226,255,' + (k === 0 ? 0.26 : 0.16) + ')'); gr.addColorStop(1, 'rgba(205,226,255,0)');
+      g.save(); g.transform(1, 0, -0.42, 1, 70, 0); g.fillStyle = gr; g.fillRect(x0, 0, bw * 2.4, h); g.restore();
+    }
+    const lamp = g.createRadialGradient(w * 0.18, h * 0.30, 2, w * 0.18, h * 0.30, 74);
+    lamp.addColorStop(0, 'rgba(255,226,170,0.42)'); lamp.addColorStop(0.35, 'rgba(240,200,140,0.16)'); lamp.addColorStop(1, 'rgba(240,200,140,0)');
+    g.fillStyle = lamp; g.fillRect(w * 0.18 - 80, h * 0.30 - 80, 160, 160);
+    for (let i = 0; i < 46; i++) {
+      const x = rnd() * w, y = rnd() * h * 0.95, r = 1.1 + rnd() * 2.2;
+      g.fillStyle = 'rgba(210,232,255,' + (0.34 + rnd() * 0.34) + ')';
+      g.beginPath(); g.ellipse(x, y, r * 0.8, r * 1.3, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,' + (0.5 + rnd() * 0.3) + ')';
+      g.beginPath(); g.arc(x - r * 0.25, y - r * 0.4, r * 0.34, 0, Math.PI * 2); g.fill();
+      if (rnd() < 0.5) {
+        const len = 12 + rnd() * 64;
+        g.strokeStyle = 'rgba(196,222,255,' + (0.14 + rnd() * 0.16) + ')'; g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(x, y + r); g.quadraticCurveTo(x + (rnd() - 0.5) * 5, y + r + len * 0.5, x + (rnd() - 0.5) * 4, y + r + len); g.stroke();
+      }
+    }
+  });
 }
 
 function makeDoorSign(text) {
@@ -620,6 +799,7 @@ function buildWorld() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0, D / 2);
   scene.add(floor);
+  extMirror.push(floor);   // v1.2.1: 실외 1층 내부 뷰에도 복제
 
   // ---- 1층 천장: 계단이 뚫고 올라가는 개구부(STAIR_HOLE_X0~STAIR_X1 × STAIR_Z0~STAIR_Z1)만 비워 둔다 ----
   const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.95, color: 0xb8bcc4 });
@@ -637,6 +817,7 @@ function buildWorld() {
   });
   ceilMesh.instanceMatrix.needsUpdate = true; ceilMesh.frustumCulled = false;
   scene.add(ceilMesh);
+  extMirror.push(ceilMesh);   // v1.2.1
 
   // ---- 1층 벽 (창문은 벽을 실제로 뚫고 창틀+유리를 끼운다) ----
   // v1.2.0 좌우 대칭 구조: 정중앙 로비(x 27.35~38.65) · 좌우 교실 2-1~2-4 · 남쪽 급식실 / 2-5 / [로비] / 2-6 / 과학실
@@ -715,6 +896,21 @@ function buildWorld() {
   wallLowMesh.frustumCulled = false; wallUpMesh.frustumCulled = false;
   scene.add(wallLowMesh); scene.add(wallUpMesh);
 
+  // v1.2.1: 실외 1층 내부 뷰 — 1층 벽체만(2층 기둥·벽 제외) 별도 InstancedMesh로 복제해 extInteriorGroup에 둔다
+  (function buildExtWalls1F() {
+    if (!extInteriorGroup) return;
+    const lo1 = lowBoxes.filter(function (b) { return b.y0 < 0.5; });
+    const up1 = upBoxes.filter(function (b) { return b.y0 < 2.5; });
+    const lm = new THREE.InstancedMesh(unitBox, lowMat, lo1.length);
+    const um = new THREE.InstancedMesh(unitBox, upMat, up1.length);
+    lo1.forEach(function (b, i) { v3.set((b.x1 + b.x2) / 2, (b.y0 + b.y1) / 2, (b.z1 + b.z2) / 2); s3.set(b.x2 - b.x1, b.y1 - b.y0, b.z2 - b.z1); m4.compose(v3, q0, s3); lm.setMatrixAt(i, m4); });
+    up1.forEach(function (b, i) { v3.set((b.x1 + b.x2) / 2, (b.y0 + b.y1) / 2, (b.z1 + b.z2) / 2); s3.set(b.x2 - b.x1, b.y1 - b.y0, b.z2 - b.z1); m4.compose(v3, q0, s3); um.setMatrixAt(i, m4); });
+    lm.instanceMatrix.needsUpdate = true; um.instanceMatrix.needsUpdate = true;
+    lm.frustumCulled = false; um.frustumCulled = false;
+    lm.name = 'extWallLow1F'; um.name = 'extWallUp1F';
+    extInteriorGroup.add(lm); extInteriorGroup.add(um);
+  })();
+
   // ---- 실제 3D 창문: 뚫린 개구부마다 창틀(상·하·좌·우 + 중간살/멀리언)과 반투명 유리 (창틀 1 + 유리 1 드로우콜) ----
   (function buildRealWindows() {
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b333a, roughness: 0.55, metalness: 0.45, emissive: 0x0a1016, emissiveIntensity: 0.35 });
@@ -750,7 +946,9 @@ function buildWorld() {
     frameMesh.instanceMatrix.needsUpdate = true; glassMesh.instanceMatrix.needsUpdate = true;
     frameMesh.frustumCulled = false; glassMesh.frustumCulled = false;
     glassMesh.renderOrder = 2;
-    scene.add(frameMesh); scene.add(glassMesh);
+    frameMesh.name = 'windowFrames'; glassMesh.name = 'windowGlass';
+    // v1.2.1: 창틀·유리는 루트 scene 소속 — 실외에서도 1층 진짜 창문 살과 유리가 보인다(실내·실외 공용 2드로우콜)
+    _scene.add(frameMesh); _scene.add(glassMesh);
   })();
 
   // ---- 문틀 · 문짝 · 표지 (문틀 12 · 문짝 6 · 손잡이 6 → InstancedMesh 3드로우콜 + 표지 6) ----
@@ -790,6 +988,7 @@ function buildWorld() {
     scene.add(sign);
   });
   [jambIM, leafIM, handleIM].forEach(function (m) { m.instanceMatrix.needsUpdate = true; scene.add(m); });
+  extMirrorDetail.push(jambIM, leafIM, handleIM);   // v1.2.1: 실외 1층 내부 뷰(복도 교실 문·문틀·손잡이)
 
   // ---- (폐기) 가짜 창문 평면 배열 — 실제 개구부 창문은 buildRealWindows에서 제작 ----
 
@@ -817,6 +1016,7 @@ function buildWorld() {
     }
   });
   lockerMesh.instanceMatrix.needsUpdate = true; lockerMesh.frustumCulled = false;
+  extMirror.push(lockerMesh);   // v1.2.1
   scene.add(lockerMesh);
 
   // ---- 숨을 곳 12곳: 복도 사물함 6 + 교실·급식실·현관 캐비닛 6 (실제 3D 경첩 문짝 + 내부) ----
@@ -1073,6 +1273,7 @@ function buildWorld() {
     v3.set(d.x, 0.225, d.cz); m4.compose(v3, q0, s3); cbBaseMesh.setMatrixAt(i, m4);
   });
   [deskTopMesh, deskLegMesh, seatMesh, backMesh, cbBaseMesh].forEach(function (m) { m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; scene.add(m); });
+  extMirrorDetail.push(deskTopMesh, deskLegMesh, seatMesh, backMesh, cbBaseMesh);   // v1.2.1: 실외 창문 너머 1층 교실 책상
 
   // 교탁 (4개 → InstancedMesh 1드로우콜)
   const teacherSpots = [[8.3, 2.3, 1.5, 0.7], [24.675, 2.3, 1.5, 0.7], [41.325, 2.3, 1.5, 0.7], [57.7, 2.3, 1.5, 0.7], [21.775, 32.3, 1.5, 0.7], [44.225, 32.3, 1.5, 0.7], [57.7, 32.3, 1.5, 0.7]];
@@ -1082,6 +1283,7 @@ function buildWorld() {
     addCol(t[0] - t[2] / 2, t[1] - t[3] / 2, t[0] + t[2] / 2, t[1] + t[3] / 2, 0.9, 'desk');
   });
   teacherIM.instanceMatrix.needsUpdate = true; scene.add(teacherIM);
+  extMirrorDetail.push(teacherIM);   // v1.2.1
 
   // ---- 급식실 테이블 · 배식대 (서쪽 남쪽 방 x 0.4~16.2 · 좌우 대칭) — 강철 상판·다리·벤치 InstancedMesh 3드로우콜 ----
   const steel = new THREE.MeshStandardMaterial({ color: 0x8d949a, roughness: 0.45, metalness: 0.5 });
@@ -1106,6 +1308,7 @@ function buildWorld() {
       const im = new THREE.InstancedMesh(unitBox, pair[1], list.length);
       list.forEach(function (b, i) { v3.set(b[0], b[1], b[2]); s3.set(b[3], b[4], b[5]); m4.compose(v3, q0, s3); im.setMatrixAt(i, m4); });
       im.instanceMatrix.needsUpdate = true; scene.add(im);
+      extMirrorDetail.push(im);   // v1.2.1: 실외 창문 너머 급식실 테이블
     });
   })();
 
@@ -1120,6 +1323,7 @@ function buildWorld() {
     const lq = new THREE.Quaternion(), le = new THREE.Euler();
     spots.forEach(function (p, i) { le.set(0, p.ry, 0); lq.setFromEuler(le); v3.set(p.x, 0.975, p.z); s3.set(1, 1, 1); m4.compose(v3, lq, s3); hallLock.setMatrixAt(i, m4); });
     hallLock.instanceMatrix.needsUpdate = true; scene.add(hallLock);
+    extMirrorDetail.push(hallLock);   // v1.2.1
     addCol(27.35, 21.33, 27.81, 26.07, 1.95, 'locker');
     addCol(38.19, 21.33, 38.65, 26.07, 1.95, 'locker');
   })();
@@ -1132,6 +1336,7 @@ function buildWorld() {
       addCol(b[0] - b[2] / 2, b[1] - b[3] / 2, b[0] + b[2] / 2, b[1] + b[3] / 2, 0.5, 'bench');
     });
     im.instanceMatrix.needsUpdate = true; scene.add(im);
+    extMirrorDetail.push(im);   // v1.2.1: 로비 벤치
   })();
   // (정문/현관 출입문은 야외 구역 buildYard()에서 문틀·여닫는 문짝과 함께 만든다 — 정중앙 x 33)
 
@@ -1142,6 +1347,7 @@ function buildWorld() {
     const nim = new THREE.InstancedMesh(unitPlane, noticeMat, nx.length);
     nx.forEach(function (p, i) { v3.set(p[0], p[1], p[2]); q0.setFromEuler(new THREE.Euler(0, p[3], 0)); s3.set(1.9, 0.95, 1); m4.compose(v3, q0, s3); nim.setMatrixAt(i, m4); });
     nim.instanceMatrix.needsUpdate = true; scene.add(nim);
+    extMirrorDetail.push(nim);   // v1.2.1
     q0.identity();
     const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, color: 0xb4b9ae, roughness: 0.92 });
     const bs = [[8.3, 1.62, 0.42, 0], [24.675, 1.62, 0.42, 0], [41.325, 1.62, 0.42, 0], [57.7, 1.62, 0.42, 0],
@@ -1149,6 +1355,7 @@ function buildWorld() {
     const bim = new THREE.InstancedMesh(unitPlane, boardMat, bs.length);
     bs.forEach(function (b, i) { v3.set(b[0], b[1], b[2]); q0.setFromEuler(new THREE.Euler(0, b[3], 0)); s3.set(4.4, 1.3, 1); m4.compose(v3, q0, s3); bim.setMatrixAt(i, m4); });
     bim.instanceMatrix.needsUpdate = true; scene.add(bim);
+    extMirrorDetail.push(bim);   // v1.2.1
     q0.identity();
   })();
 
@@ -1157,6 +1364,7 @@ function buildWorld() {
   exitSignIn.position.set(ENTR_X, 2.62, 33.55); exitSignIn.rotation.y = Math.PI; scene.add(exitSignIn);
   const exSignBackI = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.6, 0.06), new THREE.MeshStandardMaterial({ color: 0x0b1a12, emissive: 0x0e5a30, emissiveIntensity: 0.8 }));
   exSignBackI.position.set(ENTR_X, 2.62, 33.62); scene.add(exSignBackI);
+  extMirror.push(exSignBackI);   // v1.2.1: 실외에서 정문 너머로 보이는 초록 유도등
   [-1.38, 1.38].forEach(function (bx) {   // 정문 좌우 벽기둥(x 31.62 / 34.38)에 세로 유도등
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.05), new THREE.MeshBasicMaterial({ color: 0x59ffa0, fog: false }));
     bar.position.set(ENTR_X + bx, 1.9, 33.56); scene.add(bar);
@@ -1177,10 +1385,6 @@ function buildWorld() {
     { x: 33.0, z: 27.0, mode: 'steady', i: 0.85, light: 0.6 }
   ];
   lampDefs.forEach(function (ld, i) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const m = new THREE.Mesh(lampGeo, mat);
-    m.position.set(ld.x, WALL_H - 0.06, ld.z);
-    scene.add(m);
     let pl = null;
     if (ld.light) {
       pl = new THREE.PointLight(0xd2e4c6, ld.light, 10.5, 1.6);
@@ -1189,8 +1393,17 @@ function buildWorld() {
       lampLights.push(pl);
       scene.add(pl);
     }
-    lampMeshes.push({ mesh: m, mat: mat, mode: ld.mode, base: ld.i, light: pl, lightBase: ld.light || 0, seed: i * 3.7 + 1 });
+    lampMeshes.push({ mode: ld.mode, base: ld.i, light: pl, lightBase: ld.light || 0, seed: i * 3.7 + 1 });
   });
+  // v1.2.1: 천장 형광등 10개 → InstancedMesh 1드로우콜(인스턴스 색으로 개별 밝기·깜빡임) · 루트 소속이라 실내·실외 모두 보인다
+  lampStripIM = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), lampDefs.length);
+  lampDefs.forEach(function (ld, i) {
+    v3.set(ld.x, WALL_H - 0.06, ld.z); s3.set(1, 1, 1); m4.compose(v3, q0, s3); lampStripIM.setMatrixAt(i, m4);
+    lampStripIM.setColorAt(i, _lampC.setRGB(1, 1, 1));
+  });
+  lampStripIM.instanceMatrix.needsUpdate = true; if (lampStripIM.instanceColor) lampStripIM.instanceColor.needsUpdate = true;
+  lampStripIM.frustumCulled = false; lampStripIM.name = 'lampStrips';
+  _scene.add(lampStripIM);
 
   // ---- 조명 (v1.2.0: hemi·달빛은 루트 scene 소속 — 실외 운동장에서도 밤하늘 달빛이 비친다) ----
   hemi = new THREE.HemisphereLight(0x26334d, 0x040508, 0.085);
@@ -1201,13 +1414,30 @@ function buildWorld() {
   exitLight = new THREE.PointLight(0x3bff92, 1.5, 9.0, 1.7);   // 중앙 정문(로비 안쪽) 초록 유도등
   exitLight.position.set(ENTR_X, 2.3, 31.6);
   _scene.add(exitLight);
+  // v1.2.1: 실외 1층 내부 뷰 조명 — 정문 너머 로비·복도가 밝게 읽히도록(실외일 때만 updateLightZones가 켠다)
+  extLobbyLight = new THREE.PointLight(0xe2eeda, 0, 18, 1.45);
+  extLobbyLight.position.set(ENTR_X, 2.55, 27.4); extLobbyLight.visible = false;
+  _scene.add(extLobbyLight);
+  extCorridorLight = new THREE.PointLight(0xe2eeda, 0, 19, 1.45);
+  extCorridorLight.position.set(ENTR_X, 2.55, 17.0); extCorridorLight.visible = false;
+  _scene.add(extCorridorLight);
 
   // ---- 야외 교문·운동장·학교 정면 ----
   buildYard();
 
+  // ---- v1.2.1: 실외에서 보이는 경량 1층 내부 뷰(로비·복도·교실) — 복제 메시를 extInteriorGroup에 모은다 ----
+  buildExtInteriorView();
+
   // ---- 시야 차단용 박스 ----
   sightBoxes = COL.filter(function (c) { return c.h >= 1.55 && (c.y0 || 0) < 0.5; });
   scene = _scene;
+}
+
+/* ---------------- v1.2.1: 실외 1층 내부 뷰 — 1층 메시 복제본(첫 프레임에 한 번만) ---------------- */
+function buildExtInteriorView() {
+  if (!extInteriorGroup) return;
+  extMirror.forEach(function (m) { const c = m.clone(); if (c.name) c.name = c.name + 'Ext'; extInteriorGroup.add(c); });
+  if (extDetailGroup) extMirrorDetail.forEach(function (m) { const c = m.clone(); if (c.name) c.name = c.name + 'Ext'; extDetailGroup.add(c); });
 }
 
 /* ---------------- 비워 둔 2층(추후 업데이트용 빈 위층) + 좌우 대칭 계단 2개 (v1.2.0) ---------------- */
@@ -1593,33 +1823,74 @@ function buildYard() {
   });
   puddleMesh.instanceMatrix.needsUpdate = true; puddleMesh.renderOrder = 1; scene.add(puddleMesh);
 
-  // ---- 학교 남쪽 외벽: 4층 규모 학교 파사드 + 1층 외벽 셸(yardFacadeGroup — 야외에서만 보임) ----
+  // ---- v1.2.1: 학교 남쪽 외벽 — 창 개구부를 실제로 뚫어 만든 4층 파사드(yardFacadeGroup — 야외에서만 보임) ----
+  // 평면 가짜 창 → 벽을 뚫은 창 개구부(벽 두께 0.28m) + 안쪽으로 들어간 알루미늄 창틀·미서기 창살·창턱·비 오는 밤 유리
   const STORY_H = 3.15, N_FLOORS = 4;
   const FACADE_TOP = STORY_H * N_FLOORS + 0.15;
-  const facade = new THREE.Mesh(new THREE.BoxGeometry(W, FACADE_TOP - 3.1, 0.28), new THREE.MeshStandardMaterial({ color: 0x525b68, roughness: 0.9, emissive: 0x10161f, emissiveIntensity: 0.6 }));
-  facade.position.set(W / 2, (3.1 + FACADE_TOP) / 2, D + 0.14); scene.add(facade);
   yardFacadeGroup = new THREE.Group(); yardFacadeGroup.name = 'yardFacade'; scene.add(yardFacadeGroup);
   const _yardRoot = scene; scene = yardFacadeGroup;
-  // v1.2.0: 1층 외벽 셸 — 실외에서만 보인다(실내에서는 indoorGroup 의 진짜 벽·3D 창문이 보임). 교문에서 볼 때 1~4층이 온전한 외관
-  (function buildShell1F() {
-    const shellMat = new THREE.MeshStandardMaterial({ color: 0x3d4653, roughness: 0.88, emissive: 0x0d121a, emissiveIntensity: 0.75 });
-    const leftW = ENTR_X - ENTR_HX - 0.02, rightW = W - (ENTR_X + ENTR_HX + 0.02);
-    const shL = new THREE.Mesh(new THREE.BoxGeometry(leftW, 3.1, 0.3), shellMat); shL.position.set(leftW / 2, 1.55, D + 0.13); scene.add(shL);
-    const shR = new THREE.Mesh(new THREE.BoxGeometry(rightW, 3.1, 0.3), shellMat); shR.position.set(ENTR_X + ENTR_HX + 0.02 + rightW / 2, 1.55, D + 0.13); scene.add(shR);
-    const shT = new THREE.Mesh(new THREE.BoxGeometry(ENTR_HX * 2 + 0.04, 0.8, 0.3), shellMat); shT.position.set(ENTR_X, 2.7, D + 0.13); scene.add(shT);
-  })();
+  const FACADE_Z0 = D, FACADE_Z1 = D + 0.28;      // 외벽 앞면 34.28 — 1층·2~4층 같은 평면
+  const WIN_COLS = [[2.0, 6.0], [7.8, 11.8], [15.0, 19.0], [21.0, 25.5], [28.2, 31.4], [34.6, 37.8], [41.0, 45.0], [46.8, 50.8], [54.5, 58.5], [60.5, 64.5]];
+  const ENT_OPEN_X0 = ENTR_X - ENTR_HX - 0.02, ENT_OPEN_X1 = ENTR_X + ENTR_HX + 0.02;
+  // 층별 벽 띠(y 구간) — 1층 0~3.16 · 2층 3.16~6.35 · 3층 6.35~9.5 · 4층 9.5~12.73
+  const FLOOR_BANDS = [[0, 3.16], [3.16, STORY_H * 2 + 0.05], [STORY_H * 2 + 0.05, STORY_H * 3 + 0.05], [STORY_H * 3 + 0.05, FACADE_TOP - 0.02]];
+  const WIN_1F = { y0: 1.15, y1: 2.85 };
+  function floorWinY(f) { return f === 0 ? WIN_1F : { y0: STORY_H * f + 1.02, y1: STORY_H * f + 2.62 }; }
+  // 사각 구멍이 뚫린 벽면을 상자 조각으로 쪼개는 범용 헬퍼(InstancedMesh 1드로우콜로 쌓는다)
+  function wallWithHoles(xMin, xMax, yBase, yTop, openings, out) {
+    const xs = [xMin, xMax];
+    openings.forEach(function (o) { xs.push(o.x0, o.x1); });
+    xs.sort(function (a, b) { return a - b; });
+    const ux = [];
+    xs.forEach(function (x) { if (!ux.length || x - ux[ux.length - 1] > 0.001) ux.push(x); });
+    for (let i = 0; i < ux.length - 1; i++) {
+      const a = ux[i], b = ux[i + 1];
+      if (b - a < 0.001) continue;
+      const ops = openings.filter(function (o) { return o.x0 < b - 0.001 && o.x1 > a + 0.001; }).sort(function (p, q) { return p.y0 - q.y0; });
+      if (!ops.length) { out.push({ x0: a, x1: b, y0: yBase, y1: yTop }); continue; }
+      let cur = yBase;
+      ops.forEach(function (o) {
+        if (o.y0 > cur + 0.001) out.push({ x0: a, x1: b, y0: cur, y1: Math.min(o.y0, yTop) });
+        cur = Math.max(cur, o.y1);
+      });
+      if (cur < yTop - 0.001) out.push({ x0: a, x1: b, y0: cur, y1: yTop });
+    }
+  }
+  const facadeBoxes = [];
+  for (let f = 0; f < N_FLOORS; f++) {
+    const band = FLOOR_BANDS[f], wy = floorWinY(f);
+    const ops = WIN_COLS.map(function (c) { return { x0: c[0], x1: c[1], y0: wy.y0, y1: wy.y1 }; });
+    if (f === 0) ops.push({ x0: ENT_OPEN_X0, x1: ENT_OPEN_X1, y0: 0, y1: 2.79 });   // 정문 개구부(상인방·현판까지 보이게 벽을 진짜로 비운다)
+    wallWithHoles(0, W, band[0], band[1], ops, facadeBoxes);
+  }
+  // 2~4층 동·서·북 외벽 — 옆에서 봐도 건물이 종잇장처럼 보이지 않게(같은 재질·같은 인스턴스)
+  facadeBoxes.push({ x0: 0, x1: 0.45, y0: FLOOR_BANDS[1][0], y1: FACADE_TOP, z0: 0.2, z1: FACADE_Z0 });
+  facadeBoxes.push({ x0: W - 0.45, x1: W, y0: FLOOR_BANDS[1][0], y1: FACADE_TOP, z0: 0.2, z1: FACADE_Z0 });
+  facadeBoxes.push({ x0: 0.45, x1: W - 0.45, y0: FLOOR_BANDS[1][0], y1: FACADE_TOP, z0: 0, z1: 0.45 });
+  const facadeMat = new THREE.MeshStandardMaterial({ color: 0x505a67, roughness: 0.9, emissive: 0x10161f, emissiveIntensity: 0.6 });
+  {
+    const wallIM = new THREE.InstancedMesh(ub, facadeMat, facadeBoxes.length);
+    const fv = new THREE.Vector3(), fs = new THREE.Vector3(), fq = new THREE.Quaternion(), fm = new THREE.Matrix4();
+    facadeBoxes.forEach(function (b, i) {
+      const z0 = b.z0 != null ? b.z0 : FACADE_Z0, z1 = b.z1 != null ? b.z1 : FACADE_Z1;
+      fv.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (z0 + z1) / 2); fs.set(b.x1 - b.x0, b.y1 - b.y0, z1 - z0);
+      fm.compose(fv, fq, fs); wallIM.setMatrixAt(i, fm);
+    });
+    wallIM.instanceMatrix.needsUpdate = true; wallIM.frustumCulled = false; wallIM.name = 'facadeWall';
+    scene.add(wallIM);
+  }
   const bandMat = new THREE.MeshStandardMaterial({ color: 0x76818e, roughness: 0.85, emissive: 0x161d26, emissiveIntensity: 0.5 });
   (function buildFacadeTrim() {
     const fq0 = new THREE.Quaternion(), fv = new THREE.Vector3(), fs = new THREE.Vector3(), fm = new THREE.Matrix4();
     const bandYs = [3.16, STORY_H * 2 + 0.05, STORY_H * 3 + 0.05, FACADE_TOP - 0.02];
     const bandIM = new THREE.InstancedMesh(ub, bandMat, bandYs.length);
     bandYs.forEach(function (by, i) { fv.set(W / 2, by, D + 0.12); fs.set(W + 0.08, 0.24, 0.38); fm.compose(fv, fq0, fs); bandIM.setMatrixAt(i, fm); });
-    bandIM.instanceMatrix.needsUpdate = true; scene.add(bandIM);
+    bandIM.instanceMatrix.needsUpdate = true; bandIM.name = 'facadeBands'; scene.add(bandIM);
     const pilMat = new THREE.MeshStandardMaterial({ color: 0x525c68, roughness: 0.9, emissive: 0x10161d, emissiveIntensity: 0.5 });
-    const pilXs = [1.2, 16.37, 33.0, 49.63, 64.8];
+    const pilXs = [0.95, 33.0, 65.05];   // v1.2.1: 창 줄과 겹치지 않게 좌우 끄트머리 + 정문 위 중앙 기둥만
     const pilIM = new THREE.InstancedMesh(ub, pilMat, pilXs.length);
-    pilXs.forEach(function (px, i) { fv.set(px, (3.1 + FACADE_TOP) / 2, D + 0.1); fs.set(0.55, FACADE_TOP - 3.1, 0.36); fm.compose(fv, fq0, fs); pilIM.setMatrixAt(i, fm); });
-    pilIM.instanceMatrix.needsUpdate = true; scene.add(pilIM);
+    pilXs.forEach(function (px, i) { fv.set(px, (3.1 + FACADE_TOP) / 2, D + 0.17); fs.set(0.55, FACADE_TOP - 3.1, 0.34); fm.compose(fv, fq0, fs); pilIM.setMatrixAt(i, fm); });
+    pilIM.instanceMatrix.needsUpdate = true; pilIM.name = 'facadePilasters'; scene.add(pilIM);
   })();
   // 옥상 난간 (가로대 + 기둥 한 번에)
   {
@@ -1628,33 +1899,86 @@ function buildYard() {
     const roofRail = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bandMat, rp.length);
     const rm = new THREE.Matrix4(), rq = new THREE.Quaternion(), rv = new THREE.Vector3(), rs = new THREE.Vector3();
     rp.forEach(function (p, i) { rv.set(p.x, p.y, p.z); rs.set(p.w, p.h, p.d); rm.compose(rv, rq, rs); roofRail.setMatrixAt(i, rm); });
-    roofRail.instanceMatrix.needsUpdate = true; roofRail.frustumCulled = false; scene.add(roofRail);
+    roofRail.instanceMatrix.needsUpdate = true; roofRail.frustumCulled = false; roofRail.name = 'facadeRoofRail'; scene.add(roofRail);
   }
-  // 층별 창문 줄: 2~4층 × 6칸 (어두운 창 1드로우콜 + 은은히 불 켜진 2층 한 칸) + 1층 외벽 창 10개
-  const winDarkMat = new THREE.MeshBasicMaterial({ map: windowTex, color: 0x263750 });
-  const winLitMat = new THREE.MeshBasicMaterial({ map: windowTex, color: 0x4a4630 });
-  const winCols = [8, 18.5, 27, 39, 47.5, 58];
-  const winGeoF = new THREE.PlaneGeometry(4.4, 1.5);
-  const W1F = [[2.0, 6.0], [7.8, 11.8], [15.0, 19.0], [21.0, 25.5], [28.2, 31.4], [34.6, 37.8], [41.0, 45.0], [46.8, 50.8], [54.5, 58.5], [60.5, 64.5]];
-  {
-    const darkWins = new THREE.InstancedMesh(winGeoF, winDarkMat, winCols.length * (N_FLOORS - 1) - 1 + W1F.length);
-    const fm = new THREE.Matrix4(), fq = new THREE.Quaternion(), fv = new THREE.Vector3(), fs = new THREE.Vector3(1, 1, 1);
-    let di = 0;
+  // ---- v1.2.1: 외벽 창문 — 어두운 알루미늄 창틀·미서기 창살(Instanced 1) + 돌 창턱(1) + 2~4층 유리 변형 5종(5) + 1층 반투명 반사 유리(1) ----
+  (function buildFacadeWindows() {
+    const aluMat = new THREE.MeshStandardMaterial({ color: 0x1d252d, roughness: 0.42, metalness: 0.62, emissive: 0x0a1016, emissiveIntensity: 0.9 });
+    const sillMat = new THREE.MeshStandardMaterial({ color: 0x717c88, roughness: 0.46, metalness: 0.16, emissive: 0x151d27, emissiveIntensity: 0.8 });
+    const bars = [], sills = [];
+    function bar(x, y, z, w, h, d) { bars.push({ x: x, y: y, z: z, w: w, h: h, d: d }); }
+    // 창 개구부 안에 앉는 외부 창틀(사각 테) — 개구부보다 2.5cm 작게
+    function frameRect(x0, x1, y0, y1, zc, t, d) {
+      bar((x0 + x1) / 2, y1 - t / 2, zc, x1 - x0, t, d);
+      bar((x0 + x1) / 2, y0 + t / 2, zc, x1 - x0, t, d);
+      bar(x0 + t / 2, (y0 + y1) / 2, zc, t, y1 - y0, d);
+      bar(x1 - t / 2, (y0 + y1) / 2, zc, t, y1 - y0, d);
+    }
+    // 미서기(슬라이딩) 창살: 세로 중간살 nPanes칸 + 위쪽 짧은 가로살(트랜섬) + 가운데 겹침살
+    function sashBars(x0, x1, y0, y1, zc, t, d, nPanes, transomY) {
+      const innerH = (y1 - y0) - t * 2;
+      for (let i = 1; i < nPanes; i++) bar(x0 + (x1 - x0) * i / nPanes, (y0 + y1) / 2, zc, 0.07, innerH, d * 0.82);
+      if (transomY) bar((x0 + x1) / 2, transomY, zc, (x1 - x0) - t * 2, 0.05, d * 0.72);
+      const midX = (x0 + x1) / 2;
+      bar(midX - 0.055, (y0 + y1) / 2, zc + 0.02, 0.035, innerH, d * 0.5);
+      bar(midX + 0.055, (y0 + y1) / 2, zc + 0.02, 0.035, innerH, d * 0.5);
+    }
+    function addSill(x0, x1, y0) { sills.push({ x: (x0 + x1) / 2, y: y0 - 0.045, z: FACADE_Z1 + 0.05, w: (x1 - x0) + 0.30, h: 0.09, d: 0.30 }); }
+    const UPPER_ASSIGN = [
+      [0, 2, 1, 3, 2, 0, 1, 4, 2, 0],   // 2층
+      [3, 0, 2, 1, 0, 1, 3, 2, 0, 1],   // 3층
+      [1, 3, 0, 2, 1, 2, 0, 3, 1, 2]    // 4층
+    ];
+    const upper = [[], [], [], [], []];
+    const GLASS_UP_Z = D + 0.05;        // 벽 앞면(34.28)에서 0.23m 들어간 유리
+    const FRAME_UP_Z = D + 0.10;        // 창틀·창살 중심(앞면에서 0.12~0.18m 들어감)
+    const FRAME_1F_Z = D + 0.10;
+    // 2~4층: 10칸 × 3개 층 = 30개 창 (1층 실제 창과 세로줄 정렬)
     for (let f = 1; f < N_FLOORS; f++) {
-      for (let c = 0; c < winCols.length; c++) {
-        const wx = winCols[c], wy = STORY_H * f + 1.95, wz = D + 0.285;
-        if (f === 1 && c === 4) {
-          const lit = new THREE.Mesh(winGeoF, winLitMat); lit.position.set(wx, wy, wz); scene.add(lit);
-        } else {
-          fv.set(wx, wy, wz); fm.compose(fv, fq, fs); darkWins.setMatrixAt(di++, fm);
-        }
+      const wy = floorWinY(f);
+      for (let c = 0; c < WIN_COLS.length; c++) {
+        const x0 = WIN_COLS[c][0] + 0.025, x1 = WIN_COLS[c][1] - 0.025;
+        const y0 = wy.y0 + 0.025, y1 = wy.y1 - 0.025;
+        const w = x1 - x0, h = y1 - y0;
+        frameRect(x0, x1, y0, y1, FRAME_UP_Z, 0.085, 0.12);
+        const nPanes = Math.max(3, Math.min(4, Math.round(w / 1.05)));
+        sashBars(x0, x1, y0, y1, FRAME_UP_Z, 0.085, 0.10, nPanes, y1 - 0.34);
+        addSill(WIN_COLS[c][0], WIN_COLS[c][1], wy.y0 + 0.02);
+        upper[UPPER_ASSIGN[f - 1][c]].push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: w + 0.05, h: h + 0.05 });
       }
     }
-    W1F.forEach(function (w) {
-      fv.set((w[0] + w[1]) / 2, 2.0, D + 0.295); fs.set((w[1] - w[0]) / 4.4, 1.0, 1); fm.compose(fv, fq, fs); darkWins.setMatrixAt(di++, fm);
-    });
-    darkWins.instanceMatrix.needsUpdate = true; darkWins.frustumCulled = false; scene.add(darkWins);
-  }
+    // 1층: 실제로 뚫린 10개 창 — 바깥쪽 미서기 창틀·창살·창턱 + 반투명 반사 시트(뒤로 진짜 로비·교실이 보인다)
+    const sheen = [];
+    for (let c = 0; c < WIN_COLS.length; c++) {
+      const x0 = WIN_COLS[c][0] + 0.025, x1 = WIN_COLS[c][1] - 0.025;
+      const y0 = WIN_1F.y0 + 0.025, y1 = WIN_1F.y1 - 0.025;
+      const w = x1 - x0, h = y1 - y0;
+      frameRect(x0, x1, y0, y1, FRAME_1F_Z, 0.09, 0.13);
+      const nPanes = Math.max(3, Math.min(4, Math.round(w / 1.05)));
+      sashBars(x0, x1, y0, y1, FRAME_1F_Z, 0.09, 0.11, nPanes, y1 - 0.36);
+      addSill(WIN_COLS[c][0], WIN_COLS[c][1], WIN_1F.y0 + 0.02);
+      sheen.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: D + 0.20, w: w - 0.02, h: h - 0.02 });
+    }
+    const fv = new THREE.Vector3(), fs = new THREE.Vector3(), fq = new THREE.Quaternion(), fm = new THREE.Matrix4();
+    const barIM = new THREE.InstancedMesh(ub, aluMat, bars.length);
+    bars.forEach(function (b, i) { fv.set(b.x, b.y, b.z); fs.set(b.w, b.h, b.d); fm.compose(fv, fq, fs); barIM.setMatrixAt(i, fm); });
+    barIM.instanceMatrix.needsUpdate = true; barIM.frustumCulled = false; barIM.name = 'facadeFrames'; scene.add(barIM);
+    const sillIM = new THREE.InstancedMesh(ub, sillMat, sills.length);
+    sills.forEach(function (b, i) { fv.set(b.x, b.y, b.z); fs.set(b.w, b.h, b.d); fm.compose(fv, fq, fs); sillIM.setMatrixAt(i, fm); });
+    sillIM.instanceMatrix.needsUpdate = true; sillIM.frustumCulled = false; sillIM.name = 'facadeSills'; scene.add(sillIM);
+    for (let v = 0; v < upper.length; v++) {
+      if (!upper[v].length || !facadeGlassTex[v]) continue;
+      const gm = new THREE.InstancedMesh(up, new THREE.MeshBasicMaterial({ map: facadeGlassTex[v] }), upper[v].length);
+      upper[v].forEach(function (g, i) { fv.set(g.x, g.y, GLASS_UP_Z); fs.set(g.w, g.h, 1); fm.compose(fv, fq, fs); gm.setMatrixAt(i, fm); });
+      gm.instanceMatrix.needsUpdate = true; gm.frustumCulled = false; gm.name = 'facadeGlass' + v; scene.add(gm);
+    }
+    if (sheen.length && glassSheenTex) {
+      const sm = new THREE.InstancedMesh(up, new THREE.MeshBasicMaterial({ map: glassSheenTex, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }), sheen.length);
+      sheen.forEach(function (g, i) { fv.set(g.x, g.y, g.z); fs.set(i % 2 ? -g.w : g.w, g.h, 1); fm.compose(fv, fq, fs); sm.setMatrixAt(i, fm); });
+      sm.instanceMatrix.needsUpdate = true; sm.frustumCulled = false; sm.renderOrder = 3; sm.name = 'facadeSheen'; scene.add(sm);
+    }
+    facadeWinStats = { wallBoxes: facadeBoxes.length, frameBars: bars.length, sills: sills.length, upperGlass: upper.map(function (a) { return a.length; }), sheen: sheen.length, cols: WIN_COLS.length, floors: N_FLOORS };
+  })();
   scene = _yardRoot;
   const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x4b443a, roughness: 0.8 });
   (function buildEntranceJambs() {
@@ -4235,10 +4559,12 @@ function updateTitle(dt) {
 function updateWorldFx(dt) {
   const t = S.time;
   const indoorOn = indoorGroup ? indoorGroup.visible : true;
+  const extOn = extInteriorGroup ? extInteriorGroup.visible : false;
   const cutDark = (S.phase === 'blackout_cut');
   const lit = S.screen === 'playing' ? (S.phase !== 'horror' && !cutDark) : false;
   const fl = S.blackoutFlick;
-  for (let i = 0; indoorOn && i < lampMeshes.length; i++) {
+  // v1.2.1: 형광등 10개는 InstancedMesh 1개 — 실내·실외(1층 내부 뷰) 어느 쪽이 보이든 인스턴스 색을 갱신
+  for (let i = 0; i < lampMeshes.length; i++) {
     const L = lampMeshes[i];
     let f = L.base;
     if (L.mode === 'flicker') {
@@ -4254,9 +4580,10 @@ function updateWorldFx(dt) {
       f = L.base;
     }
     const c = (lit ? (0.55 * f + 0.12) : (0.42 * f + 0.055)) * (lit ? fl : 1);
-    L.mat.color.setRGB(c * 1.05, c * 1.02, c * 0.82);
+    lampStripIM.setColorAt(i, _lampC.setRGB(c * 1.05, c * 1.02, c * 0.82));
     if (L.light && L.light.visible) L.light.intensity = cutDark ? 0 : L.lightBase * (lit ? 12 : 1) * (f / Math.max(0.01, L.base)) * (L.base ? 1 : 0) * (lit ? fl : 1);
   }
+  if (lampStripIM && lampStripIM.instanceColor) lampStripIM.instanceColor.needsUpdate = true;
   // 바닥에 떨어진 손전등의 희미한 빛 (미세하게 흔들림)
   if (dropTorch && dropTorch.visible && dropTorchLight) {
     if (S.phase === 'blackout_cut') dropTorchLight.intensity = 6.4 + Math.sin(t * 21) * 0.8 + Math.sin(t * 7.3) * 0.55;
@@ -4293,6 +4620,11 @@ function updateZoneCulling() {
   if (indoorGroup) indoorGroup.visible = indoors;
   // v1.2.0: 외벽(1~4층 파사드·창문 줄·1층 셸)은 실외에 있을 때 항상 표시 — 다시 나와도 회색·컬링 상태로 굳지 않는다
   if (yardFacadeGroup) yardFacadeGroup.visible = !indoors;
+  // v1.2.1: 실외에 있을 때는 경량 1층 내부 뷰(로비·복도·교실 복제본)를 켠다 — 정문·1층 창문 너머로 진짜 실내가 보인다
+  // 가구·문·게시판 세부는 건물에서 40m 안쪽일 때만(먼 교문에선 바닥·천장·벽·사물함·형광등만 → 드로우콜·삼각형 절감)
+  const extDistZ = player.z - D;
+  if (extInteriorGroup) extInteriorGroup.visible = !indoors;
+  if (extDetailGroup) extDetailGroup.visible = !indoors && extDistZ < 40;
   // 불 켜진 구간(lit)에서 실외로 나가면 밤 운동장 안개로, 실내면 실내 안개로 (즉시)
   if (scene && scene.fog && S.screen === 'playing' && S.phase === 'lit') {
     scene.fog.density = indoors ? (S.lowSpec ? 0.013 : 0.010) : (S.lowSpec ? 0.016 : 0.012);
@@ -4308,6 +4640,20 @@ function updateLightZones() {
   // 야외 라이트 2개(운동장 가로등·현관등)는 실외에 있을 때만 — 실내에서 운동장이 보여도 라이트 수는 늘리지 않는다
   if (yardLampLight) yardLampLight.visible = inYard;
   if (entranceLight) entranceLight.visible = inYard || (!inYard && S.screen === 'playing' && S.levelY < 0.5 && player.z > 20.35 && Math.abs(player.x - ENTR_X) < 12 && S.phase === 'lit');
+  // v1.2.1: 실외 1층 내부 뷰 라이트 2개 — 불 켜진 구간(yard·lit)엔 로비·복도가 환하게, 공포 구간엔 어둑한 실루엣만(정전 깜빡임엔 같이 깜빡인다)
+  // 먼 교문(건물에서 48m 밖)에선 꺼서 라이트 수를 아끼고, 36~48m 구간에서는 거리에 따라 부드럽게 들어온다
+  const extDistZ = player.z - D;
+  const extFade = clamp((48 - extDistZ) / 12, 0, 1);
+  if (extLobbyLight) {
+    const extBright = S.screen === 'playing' && (S.phase === 'yard' || S.phase === 'lit' || S.phase === 'blackout');
+    extLobbyLight.visible = inYard && extFade > 0.001;
+    extLobbyLight.intensity = !extBright ? 0.22 * extFade : 7.4 * extFade * (S.phase === 'blackout' ? Math.max(0.15, S.blackoutFlick) : 1);
+  }
+  if (extCorridorLight) {
+    const extBright2 = S.screen === 'playing' && (S.phase === 'yard' || S.phase === 'lit' || S.phase === 'blackout');
+    extCorridorLight.visible = inYard && extFade > 0.001;
+    extCorridorLight.intensity = !extBright2 ? 0.16 * extFade : 5.8 * extFade * (S.phase === 'blackout' ? Math.max(0.15, S.blackoutFlick) : 1);
+  }
   // 천장등 라이트: 불 켜진/깜빡이는 구간에서 가장 가까운 1개만 (실제 2D 거리)
   if (lampLights.length) {
     let best = null, bestD = 1e9;
@@ -4834,9 +5180,11 @@ function init() {
   // v1.1.3: 야외/실내 구역 그룹 — 안 보이는 쪽은 통째로 그리지 않는다
   yardGroup = new THREE.Group(); yardGroup.name = 'yard';
   indoorGroup = new THREE.Group(); indoorGroup.name = 'indoor';
-  scene.add(indoorGroup); scene.add(yardGroup);
+  extInteriorGroup = new THREE.Group(); extInteriorGroup.name = 'extInterior';   // v1.2.1: 실외에서 보이는 1층 내부 뷰
+  extInteriorGroup.add(extDetailGroup = new THREE.Group()); extDetailGroup.name = 'extDetail';
+  scene.add(indoorGroup); scene.add(extInteriorGroup); scene.add(yardGroup);
 
-  _dQ = new THREE.Quaternion(); _dE = new THREE.Euler(); _dV = new THREE.Vector3(); _dS = new THREE.Vector3(); _dM = new THREE.Matrix4(); _dP = new THREE.Vector3();
+  _dQ = new THREE.Quaternion(); _dE = new THREE.Euler(); _dV = new THREE.Vector3(); _dS = new THREE.Vector3(); _dM = new THREE.Matrix4(); _dP = new THREE.Vector3(); _lampC = new THREE.Color();
   buildTextures();
   buildWorld();
   buildGrid();
@@ -4906,6 +5254,7 @@ function perfInfo() {
     pixelRatio: +r.getPixelRatio().toFixed(2), buffer: [r.domElement.width, r.domElement.height],
     yardVisible: !!(yardGroup && yardGroup.visible), indoorVisible: !!(indoorGroup && indoorGroup.visible),
     yardFacadeVisible: !!(yardFacadeGroup && yardFacadeGroup.visible),
+    extInteriorVisible: !!(extInteriorGroup && extInteriorGroup.visible),
     rainVisible: !!(rainLines && rainLines.visible),
     frameMs: +perfFrameEma.toFixed(2), fps: perfFrameEma > 0 ? +(1000 / perfFrameEma).toFixed(1) : null
   };
@@ -5065,12 +5414,37 @@ window.__LSH = {
       return {
         indoors: isIndoors(), outdoor: !isIndoors(), playerZ: +player.z.toFixed(2),
         inYard: yardGroup ? yardGroup.visible : null, yardVisible: yardGroup ? yardGroup.visible : null, indoorVisible: indoorGroup ? indoorGroup.visible : null, yardFacadeVisible: yardFacadeGroup ? yardFacadeGroup.visible : null,
+        extInteriorVisible: extInteriorGroup ? extInteriorGroup.visible : null,
+        extLobbyLightI: extLobbyLight && extLobbyLight.visible ? +extLobbyLight.intensity.toFixed(2) : 0, extCorridorLightI: extCorridorLight && extCorridorLight.visible ? +extCorridorLight.intensity.toFixed(2) : 0,
         lampLightsOn: lampLights.filter(function (l) { return l.visible; }).length,
         floor2LightsOn: floor2Lights.filter(function (l) { return l.visible; }).length,
         dirVisible: dirLight ? dirLight.visible : null, exitVisible: exitLight ? exitLight.visible : null,
         guardBeamVisible: guardBeam ? guardBeam.visible : null, jumpLightVisible: jumpLight ? jumpLight.visible : null,
         guardStopX: GUARD_STOP_X, guardWalkSpd: GUARD_WALK_SPD, fog: scene && scene.fog ? +scene.fog.density.toFixed(4) : null
       };
+    },
+    extViewInfo: function () {
+      let meshes = 0, inst = 0, dMeshes = 0, dInst = 0;
+      if (extInteriorGroup) extInteriorGroup.traverseVisible(function (o) { if (o.isMesh) { meshes++; if (o.isInstancedMesh) inst++; } });
+      if (extDetailGroup) extDetailGroup.traverseVisible(function (o) { if (o.isMesh) { dMeshes++; if (o.isInstancedMesh) dInst++; } });
+      return {
+        visible: extInteriorGroup ? extInteriorGroup.visible : null, detailVisible: extDetailGroup ? extDetailGroup.visible : null,
+        meshes: meshes, instanced: inst, detailMeshes: dMeshes, detailInstanced: dInst,
+        lobbyLight: extLobbyLight ? +extLobbyLight.intensity.toFixed(2) : null, lobbyLightVisible: extLobbyLight ? extLobbyLight.visible : null,
+        corridorLight: extCorridorLight ? +extCorridorLight.intensity.toFixed(2) : null, corridorLightVisible: extCorridorLight ? extCorridorLight.visible : null,
+        lampStrip: !!lampStripIM, facadeWin: facadeWinStats
+      };
+    },
+    facadeNodes: function () {
+      const names = ['facadeWall', 'facadeFrames', 'facadeSills', 'facadeGlass0', 'facadeGlass1', 'facadeGlass2', 'facadeGlass3', 'facadeGlass4', 'facadeSheen', 'facadeBands', 'facadePilasters', 'facadeRoofRail', 'windowFrames', 'windowGlass', 'lampStrips'];
+      const out = {};
+      names.forEach(function (nm) {
+        const o = scene.getObjectByName(nm);
+        if (!o) { out[nm] = null; return; }
+        let vis = o.visible; let p = o.parent; while (p) { if (!p.visible) vis = false; p = p.parent; }
+        out[nm] = { count: o.isInstancedMesh ? o.count : 1, visible: vis, isInst: !!o.isInstancedMesh };
+      });
+      return out;
     },
     devStartBlackout: devStartBlackout, devStartHorror: devStartHorror, devToggleFloor: devToggleFloor, devGiveFlashlight: devGiveFlashlight
   }
